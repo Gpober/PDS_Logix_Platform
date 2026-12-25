@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Archivo, Inter } from 'next/font/google';
 import './globals.css';
+import RecoveryLinkHandler from '@/components/RecoveryLinkHandler';
 
 const display = Archivo({
   subsets: ['latin'],
@@ -31,7 +32,10 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${display.variable} ${sans.variable}`}>
-      <body className="min-h-screen">{children}</body>
+      <body className="min-h-screen">
+        <RecoveryLinkHandler />
+        {children}
+      </body>
     </html>
   );
 }

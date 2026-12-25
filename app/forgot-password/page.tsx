@@ -2,11 +2,11 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { createBrowserSupabase } from '@/lib/supabase/client';
+import { sendPasswordReset } from '@/lib/supabase/recovery';
 
-// Ask for a password reset email. The link in that email comes back through
-// /auth/callback (which signs the person in) and lands on /reset-password,
-// where they choose the new password themselves.
+// Ask for a password reset email. The link in that email signs the person in
+// wherever it is opened (see lib/supabase/recovery.ts) and brings them to
+// /reset-password, where they choose the new password themselves.
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
@@ -17,12 +17,10 @@ export default function ForgotPasswordPage() {
     e.preventDefault();
     setError(null);
     setLoading(true);
-    const supabase = createBrowserSupabase();
-    const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent('/reset-password')}`;
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+    const failure = await sendPasswordReset(email.trim(), `${window.location.origin}/reset-password`);
     setLoading(false);
-    if (error) {
-      setError(error.message);
+    if (failure) {
+      setError(failure);
       return;
     }
     // The same message whether or not the address has an account, so this page
@@ -47,8 +45,8 @@ export default function ForgotPasswordPage() {
 
         {sent ? (
           <p className="mb-6 rounded-xl border border-line bg-white px-4 py-3 text-sm text-ink">
-            If that email has an account, a reset link is on its way. Open it on this device, in this
-            browser.
+            If that email has an account, a reset link is on its way. It works once, for about an
+            hour.
           </p>
         ) : (
           <>

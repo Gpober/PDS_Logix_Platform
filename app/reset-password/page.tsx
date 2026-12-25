@@ -4,9 +4,10 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { createBrowserSupabase } from '@/lib/supabase/client';
+import { consumeRecoveryLink } from '@/lib/supabase/recovery';
 
-// Choose a new password. Reached from the reset email (which signs the person
-// in on the way through /auth/callback), so it only works with a session.
+// Choose a new password. Reached from the reset email, which signs the person
+// in as it arrives, so it only works with a session.
 export default function ResetPasswordPage() {
   const router = useRouter();
   const [ready, setReady] = useState<'checking' | 'signed-in' | 'signed-out'>('checking');
@@ -16,10 +17,20 @@ export default function ResetPasswordPage() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    createBrowserSupabase()
-      .auth.getUser()
-      .then(({ data }) => setReady(data.user ? 'signed-in' : 'signed-out'))
-      .catch(() => setReady('signed-out'));
+    (async () => {
+      // Arriving straight from the reset email: the link signs the person in.
+      const link = await consumeRecoveryLink();
+      if (link === 'failed' || new URLSearchParams(window.location.search).get('link') === 'expired') {
+        setReady('signed-out');
+        return;
+      }
+      try {
+        const { data } = await createBrowserSupabase().auth.getUser();
+        setReady(data.user ? 'signed-in' : 'signed-out');
+      } catch {
+        setReady('signed-out');
+      }
+    })();
   }, []);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -60,7 +71,7 @@ export default function ResetPasswordPage() {
 
         {ready === 'signed-out' && (
           <p className="text-center text-sm text-stone">
-            This reset link has expired or was opened in a different browser.{' '}
+            This reset link has expired or was already used.{' '}
             <Link href="/forgot-password" className="underline hover:text-ink">
               Send a new one
             </Link>
