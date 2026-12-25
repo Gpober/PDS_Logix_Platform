@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense, useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { createBrowserSupabase } from '@/lib/supabase/client';
 
@@ -97,11 +98,16 @@ function LoginForm() {
         type="password"
         value={password}
         onChange={(e) => setPassword(e.target.value)}
-        className={field + ' mb-5'}
+        className={field + ' mb-2'}
         placeholder="••••••••"
         autoComplete="current-password"
         required
       />
+      <p className="mb-5 text-right text-sm">
+        <Link href="/forgot-password" className="text-stone underline hover:text-ink">
+          Forgot password?
+        </Link>
+      </p>
 
       {error && <p className="mb-4 text-sm text-tulip">{error}</p>}
 
