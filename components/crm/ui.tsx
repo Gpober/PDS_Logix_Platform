@@ -1,3 +1,4 @@
+import { Children, Fragment, cloneElement, isValidElement } from 'react';
 import Link from 'next/link';
 
 export function CrmHeader({
@@ -31,14 +32,43 @@ export function CrmHeader({
   );
 }
 
+// On a phone each row of a Table becomes a card (see .stack-table in
+// globals.css): the first cell is the card heading and every other cell shows
+// its column name beside its value. The names are read from the header here, at
+// render time, so pages using Table, Th and Td need no changes.
+const textOf = (node: React.ReactNode): string =>
+  node == null || typeof node === 'boolean' ? ''
+    : typeof node === 'string' || typeof node === 'number' ? String(node)
+    : Array.isArray(node) ? node.map(textOf).join('')
+    : isValidElement(node) ? textOf((node.props as { children?: React.ReactNode }).children)
+    : '';
+
+function withLabels(rows: React.ReactNode, heads: string[]): React.ReactNode {
+  return Children.map(rows, (row) => {
+    if (!isValidElement(row)) return row;
+    const props = row.props as { children?: React.ReactNode };
+    if (row.type === Fragment) return cloneElement(row, {}, withLabels(props.children, heads));
+    if (row.type !== 'tr') return row;
+    let col = 0;
+    const cells = Children.map(props.children, (cell) => {
+      if (!isValidElement(cell) || cell.type !== Td) return cell;
+      const at = col++;
+      return cloneElement(cell as React.ReactElement<TdProps>, at === 0 ? { primary: true } : { label: heads[at] ?? '' });
+    });
+    return cloneElement(row, {}, cells);
+  });
+}
+
 export function Table({ head, children }: { head: React.ReactNode; children: React.ReactNode }) {
+  const headRow = Children.toArray(head).find((n) => isValidElement(n)) as React.ReactElement<{ children?: React.ReactNode }> | undefined;
+  const heads = headRow ? Children.toArray(headRow.props.children).map(textOf).map((t) => t.trim()) : [];
   return (
     <div className="overflow-x-auto rounded-2xl border border-line bg-white">
-      <table className="w-full text-sm">
+      <table className="stack-table w-full text-sm">
         <thead className="border-b border-line text-left text-xs uppercase tracking-wider text-stone">
           {head}
         </thead>
-        <tbody>{children}</tbody>
+        <tbody>{heads.length ? withLabels(children, heads) : children}</tbody>
       </table>
     </div>
   );
@@ -48,8 +78,14 @@ export function Th({ children }: { children: React.ReactNode }) {
   return <th className="px-4 py-3 font-medium">{children}</th>;
 }
 
-export function Td({ children }: { children: React.ReactNode }) {
-  return <td className="border-t border-line px-4 py-3 align-top">{children}</td>;
+interface TdProps { children: React.ReactNode; label?: string; primary?: boolean }
+
+export function Td({ children, label, primary }: TdProps) {
+  return (
+    <td className="border-t border-line px-4 py-3 align-top" data-label={primary ? undefined : label || undefined} data-primary={primary ? '' : undefined}>
+      {children}
+    </td>
+  );
 }
 
 export function Empty({ children }: { children: React.ReactNode }) {

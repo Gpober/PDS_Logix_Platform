@@ -15,7 +15,7 @@ const tabs = [
 export function FinancialsTabs() {
   const pathname = usePathname();
   return (
-    <div className="-mt-2 flex gap-1 overflow-x-auto border-b border-line pb-px">
+    <div className="-mt-2 grid grid-cols-3 gap-1.5 sm:flex sm:gap-1 sm:overflow-x-auto sm:border-b sm:border-line sm:pb-px">
       {tabs.map((t) => {
         const active = t.exact ? pathname === t.href : pathname.startsWith(t.href);
         return (
@@ -23,8 +23,8 @@ export function FinancialsTabs() {
             key={t.href}
             href={t.href}
             className={
-              'shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm transition-colors ' +
-              (active ? 'border-tulip font-medium text-ink' : 'border-transparent text-stone hover:text-ink')
+              'whitespace-nowrap rounded-full border px-2 py-2.5 text-center text-sm transition-colors sm:shrink-0 sm:rounded-none sm:border-0 sm:border-b-2 sm:px-3 sm:py-2 ' +
+              (active ? 'border-tulip bg-tulip/15 font-medium text-ink sm:bg-transparent' : 'border-line text-stone hover:text-ink sm:border-transparent')
             }
           >
             {t.label}

@@ -29,7 +29,7 @@ function Tile({ label, value, sub, tone, href }: { label: string; value: string;
 
 function Panel({ title, href, linkLabel, children }: { title: string; href?: string; linkLabel?: string; children: React.ReactNode }) {
   return (
-    <section className="panel p-5 sm:p-6">
+    <section className="panel min-w-0 p-5 sm:p-6">
       <div className="mb-4 text-center">
         <h2 className="font-display text-lg">{title}</h2>
         {href && (
@@ -169,8 +169,8 @@ export function HomeView({ data, first, greeting, isOwner, todo = [] }: { data: 
       </div>
 
       {/* ---------- Production ---------- */}
-      <div className="grid gap-5 lg:grid-cols-3">
-        <div className="lg:col-span-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        <div className="min-w-0 lg:col-span-2">
           <Panel title="Units, last 14 days" href="/crm/production" linkLabel="Open production">
             {!p.ok ? (
               <p className="py-10 text-center text-sm text-stone">The production feed didn’t answer. Open Production to retry.</p>
@@ -257,8 +257,8 @@ export function HomeView({ data, first, greeting, isOwner, todo = [] }: { data: 
 
       {/* ---------- Money ---------- */}
       {b.status === 'ok' && (
-        <div className="grid gap-5 lg:grid-cols-3">
-          <div className="lg:col-span-2">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+          <div className="min-w-0 lg:col-span-2">
             <Panel title="Revenue by month" href="/crm/financials" linkLabel="Open financial reports">
               {b.months.length === 0 ? (
                 <p className="py-8 text-center text-sm text-stone">No posted activity this year yet.</p>

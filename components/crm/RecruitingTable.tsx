@@ -222,7 +222,7 @@ export function RecruitingTable({ rows }: { rows: Candidate[] }) {
         </div>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-line bg-white">
-          <table className="w-full text-sm">
+          <table className="stack-table w-full text-sm">
             <thead className="border-b border-line">
               <tr>
                 <th className="px-4 py-3">
@@ -240,10 +240,10 @@ export function RecruitingTable({ rows }: { rows: Candidate[] }) {
             <tbody className="divide-y divide-line">
               {visible.map((c) => (
                 <tr key={c.id} className={'align-top ' + (picked.has(c.id) ? 'bg-tulip/[0.06]' : 'hover:bg-blush/30')}>
-                  <td className="px-4 py-3 text-center">
+                  <td data-label="Select" className="px-4 py-3 text-center">
                     <input type="checkbox" aria-label={`Select ${c.name}`} checked={picked.has(c.id)} onChange={() => toggle(c.id)} className="h-4 w-4 accent-[#16B4E8]" />
                   </td>
-                  <td className="px-4 py-3">
+                  <td data-primary="" className="px-4 py-3">
                     <div className="font-medium text-ink">{c.name}</div>
                     <div className="mt-0.5 text-xs text-stone">{c.title ?? '—'}</div>
                     {c.looks_available && (
@@ -251,16 +251,16 @@ export function RecruitingTable({ rows }: { rows: Candidate[] }) {
                     )}
                     {c.source_note && <div className="mt-1.5 max-w-xs text-xs text-stone">{c.source_note}</div>}
                   </td>
-                  <td className="px-4 py-3 text-center">
+                  <td data-label="Fit" className="px-4 py-3 text-center">
                     <span className="font-display text-base text-ink">{c.fit ?? '—'}</span>
                     <div className="text-[11px] text-stone">{c.background ?? ''}</div>
                   </td>
-                  <td className="px-4 py-3 text-center">
+                  <td data-label="Employer" className="px-4 py-3 text-center">
                     <div className="text-ink">{c.employer ?? '—'}</div>
                     {c.in_role_since && <div className="text-[11px] text-stone">since {c.in_role_since}</div>}
                   </td>
-                  <td className="px-4 py-3 text-center text-ink">{c.city ?? '—'}</td>
-                  <td className="px-4 py-3 text-center">
+                  <td data-label="City" className="px-4 py-3 text-center text-ink">{c.city ?? '—'}</td>
+                  <td data-label="Reach them" className="px-4 py-3 text-center">
                     {c.email ? (
                       <a href={`mailto:${c.email}`} className="block break-all text-tulip hover:underline">{c.email}</a>
                     ) : (
@@ -272,11 +272,11 @@ export function RecruitingTable({ rows }: { rows: Candidate[] }) {
                       <a href={c.linkedin_url} target="_blank" rel="noreferrer" className="mt-1 block text-tulip hover:underline">LinkedIn profile</a>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-center">
+                  <td data-label="Stage" className="px-4 py-3 text-center">
                     <StageSelect key={`${c.id}:${c.stage}`} id={c.id} stage={c.stage} />
                     {c.last_contact_on && <div className="mt-1 text-[11px] text-stone">Contacted {c.last_contact_on}</div>}
                   </td>
-                  <td className="px-4 py-3"><NotesBox id={c.id} notes={c.notes} /></td>
+                  <td data-label="Notes" className="px-4 py-3"><NotesBox id={c.id} notes={c.notes} /></td>
                 </tr>
               ))}
             </tbody>

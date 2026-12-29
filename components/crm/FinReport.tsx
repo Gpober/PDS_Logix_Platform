@@ -14,15 +14,26 @@ export function BooksNote() {
   );
 }
 
-export function Kpi({ label, value, sub, bad, href }: { label: string; value: string; sub?: string; bad?: boolean; href?: string }) {
-  const body = (
+export function Kpi({ label, value, sub, bad, href, slim }: { label: string; value: string; sub?: string; bad?: boolean; href?: string; slim?: boolean }) {
+  // slim: on a phone the tile becomes one line (label left, figure right) so long
+  // figures are never cut off; from tablet width up it is the usual tile.
+  const body = slim ? (
+    <>
+      <span className="text-left sm:block sm:text-center">
+        <span className="block text-[11px] uppercase tracking-wider text-stone">{label}</span>
+        {sub && <span className="block text-[11px] text-stone sm:hidden">{sub}</span>}
+      </span>
+      <span className={'font-display text-lg tabular-nums sm:mt-1 sm:block sm:text-xl ' + (bad ? 'text-[#F87171]' : 'text-ink')}>{value}</span>
+      {sub && <span className="hidden text-[11px] text-stone sm:block">{sub}</span>}
+    </>
+  ) : (
     <>
       <p className="text-[11px] uppercase tracking-wider text-stone">{label}</p>
-      <p className={'mt-1 font-display text-xl tabular-nums ' + (bad ? 'text-[#B91C1C]' : 'text-ink')}>{value}</p>
+      <p className={'mt-1 break-words font-display text-xl tabular-nums ' + (bad ? 'text-[#B91C1C]' : 'text-ink')}>{value}</p>
       {sub && <p className="text-[11px] text-stone">{sub}</p>}
     </>
   );
-  const box = 'block rounded-2xl border border-line bg-white p-4 text-center';
+  const box = 'rounded-2xl border border-line bg-white p-4 ' + (slim ? 'flex items-center justify-between gap-3 sm:block sm:text-center' : 'block text-center');
   // A number with an href opens the entries behind it.
   return href ? <Link href={href} className={box + ' transition-colors hover:border-tulip/60'}>{body}</Link> : <div className={box}>{body}</div>;
 }
