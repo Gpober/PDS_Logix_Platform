@@ -18,6 +18,11 @@ export default async function BalanceSheetPage() {
   return (
     <div className="space-y-6">
       <p className="text-center text-sm text-stone">As of {fdate(d.asOf)}</p>
+      <p className="mx-auto max-w-2xl text-center text-xs text-stone">
+        This is the book balance from the QuickBooks ledger. Bank lines show what the books say, which can differ from
+        the bank until the accounts are reconciled; a negative bank line means the books need attention, not that the
+        account is overdrawn.
+      </p>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <Kpi label="Total assets" value={usd(d.totalAssets)} />
@@ -35,7 +40,8 @@ export default async function BalanceSheetPage() {
         </div>
         <div className="space-y-1 border-t border-line pt-2 text-sm">
           {d.equity.map((l) => <StatRow key={l.account} label={l.account} value={usd2(l.amount)} muted />)}
-          <StatRow label="Net income (current period)" value={usd2(d.netIncome)} muted />
+          <StatRow label={`Earnings from before ${d.asOf.slice(0, 4)}, not yet closed to Retained Earnings`} value={usd2(d.priorYearsIncome)} muted />
+          <StatRow label={`Net income, ${d.asOf.slice(0, 4)} to date`} value={usd2(d.yearToDateIncome)} muted />
         </div>
       </div>
 
