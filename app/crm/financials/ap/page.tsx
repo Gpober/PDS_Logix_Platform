@@ -23,7 +23,7 @@ export default async function ApPage() {
 
       <div className="flex justify-center"><ExportButton raw fileName="PDS payables aging" sheet="Payables" rows={rows.map((r) => ({ Vendor: r.vendor, Current: r.current, '31-60': r.d31_60, '61-90': r.d61_90, '90+': r.d90_plus, Total: r.total }))} /></div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        <Kpi label={differs ? 'Owed per the books' : 'Total owed'} value={usd(owed)} sub={differs ? 'matches the balance sheet' : undefined} />
+        <Kpi label={differs ? 'Owed per the books' : 'Total owed'} value={usd(owed)} sub={differs ? 'matches the balance sheet · see the entries' : 'See the entries'} href={`/crm/financials/account?account=${encodeURIComponent('Accounts Payable (A/P)')}&back=balance-sheet`} />
         <Kpi label={differs ? 'Open bills, current' : 'Current'} value={usd(totals.current)} />
         <Kpi label="31–60" value={usd(totals.d31_60)} />
         <Kpi label="61–90" value={usd(totals.d61_90)} />

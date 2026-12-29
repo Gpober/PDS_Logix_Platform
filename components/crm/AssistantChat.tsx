@@ -69,6 +69,8 @@ const TOOL_LABELS: Record<string, string> = {
   ar_aging: 'Aging receivables',
   ap_aging: 'Aging payables',
   balance_sheet: 'Reading the balance sheet',
+  account_detail: 'Pulling the entries',
+  journal_entry: 'Opening the entry',
   payroll: 'Adding up payroll',
   attention_check: 'Checking what needs attention',
   mailbox: 'Reading the mailbox',

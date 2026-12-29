@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { getArAging } from '@/lib/integrations/pdsbooks';
 import { ExportButton } from '@/components/crm/ExportButton';
 import { Empty } from '@/components/crm/ui';
@@ -20,7 +21,7 @@ export default async function ArPage() {
 
       <div className="flex justify-center"><ExportButton raw fileName="PDS open invoices" sheet="Open invoices" rows={invoices.map((i) => ({ Invoice: i.number, Customer: i.customer, Location: i.location ?? '', Dated: i.date, Due: i.due ?? '', 'Days late': i.daysPastDue, Total: i.total, Balance: i.balance }))} /></div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        <Kpi label="Total open" value={usd(totals.total)} />
+        <Kpi label="Total open" value={usd(totals.total)} href={`/crm/financials/account?account=${encodeURIComponent('Accounts Receivable (A/R)')}&back=balance-sheet`} sub="See the entries" />
         <Kpi label="Current" value={usd(totals.current)} />
         <Kpi label="31–60" value={usd(totals.d31_60)} />
         <Kpi label="61–90" value={usd(totals.d61_90)} />
@@ -81,7 +82,7 @@ export default async function ArPage() {
               <tbody className="divide-y divide-line">
                 {invoices.map((i) => (
                   <tr key={i.number} className="hover:bg-blush/30">
-                    <td className="px-4 py-2.5 text-center text-ink">{i.number}</td>
+                    <td className="px-4 py-2.5 text-center"><Link href={`/crm/financials/invoice?n=${encodeURIComponent(i.number)}`} className="text-tulip hover:underline">{i.number}</Link></td>
                     <td className="px-4 py-2.5 text-ink">
                       {i.customer}
                       {i.location && !i.customer.includes(i.location) ? <span className="block text-xs text-stone">{i.location}</span> : null}
@@ -90,7 +91,7 @@ export default async function ArPage() {
                     <td className="whitespace-nowrap px-4 py-2.5 text-center text-stone">{fd(i.date)}</td>
                     <td className="whitespace-nowrap px-4 py-2.5 text-center text-stone">{fd(i.due)}</td>
                     <td className={'px-4 py-2.5 text-center tabular-nums ' + (i.daysPastDue > 0 ? 'text-[#F87171]' : 'text-stone')}>{i.daysPastDue > 0 ? i.daysPastDue : 'Not due'}</td>
-                    <td className="whitespace-nowrap px-4 py-2.5 text-right font-medium tabular-nums text-ink">{usd2(i.balance)}</td>
+                    <td className="whitespace-nowrap px-4 py-2.5 text-right font-medium tabular-nums"><Link href={`/crm/financials/invoice?n=${encodeURIComponent(i.number)}`} className="text-ink hover:text-tulip hover:underline">{usd2(i.balance)}</Link></td>
                   </tr>
                 ))}
               </tbody>

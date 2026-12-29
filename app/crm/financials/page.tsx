@@ -38,12 +38,12 @@ export default async function FinancialsOverview({ searchParams }: { searchParam
       <PeriodChips basePath="/crm/financials" current={key} />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <Kpi label="Revenue" value={usd(c.revenue)} />
-        <Kpi label="Gross profit" value={usd(c.grossProfit)} sub={pct(c.grossMargin)} />
-        <Kpi label="Net income" value={usd(c.netIncome)} sub={pct(c.netMargin)} bad={c.netIncome < 0} />
-        <Kpi label="Cash on hand" value={usd(c.cashBalance)} />
-        <Kpi label="A/R past due" value={usd(c.receivables.pastDue)} sub={`of ${usd(c.receivables.total)}`} bad={c.receivables.pastDue > 0} />
-        <Kpi label="A/P owed" value={usd(c.payables.total)} />
+        <Kpi label="Revenue" value={usd(c.revenue)} href="/crm/financials/pnl" />
+        <Kpi label="Gross profit" value={usd(c.grossProfit)} sub={pct(c.grossMargin)} href="/crm/financials/pnl" />
+        <Kpi label="Net income" value={usd(c.netIncome)} sub={pct(c.netMargin)} bad={c.netIncome < 0} href="/crm/financials/pnl" />
+        <Kpi label="Cash on hand" value={usd(c.cashBalance)} href="/crm/financials/balance-sheet" />
+        <Kpi label="A/R past due" value={usd(c.receivables.pastDue)} sub={`of ${usd(c.receivables.total)}`} bad={c.receivables.pastDue > 0} href="/crm/financials/ar" />
+        <Kpi label="A/P owed" value={usd(c.payables.total)} href="/crm/financials/ap" />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
