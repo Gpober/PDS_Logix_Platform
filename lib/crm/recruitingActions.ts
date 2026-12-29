@@ -49,3 +49,15 @@ export async function addCandidate(form: FormData): Promise<void> {
   if (error) throw new Error(error.message);
   revalidatePath('/crm/recruiting');
 }
+
+export async function setCandidatesStage(ids: string[], stage: string): Promise<void> {
+  if (!STAGES.includes(stage as Stage)) throw new Error('Unknown stage.');
+  const list = ids.filter((id) => typeof id === 'string').slice(0, 1000);
+  if (!list.length) return;
+  const sb = await createServerSupabase();
+  const patch: Record<string, unknown> = { stage, updated_at: new Date().toISOString() };
+  if (stage === 'contacted') patch.last_contact_on = new Date().toISOString().slice(0, 10);
+  const { error } = await sb.from('recruiting_candidates').update(patch).in('id', list);
+  if (error) throw new Error(error.message);
+  revalidatePath('/crm/recruiting');
+}
