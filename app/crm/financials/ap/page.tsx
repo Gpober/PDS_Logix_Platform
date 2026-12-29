@@ -43,7 +43,7 @@ export default async function ApPage() {
         </div>
       )}
 
-      {rows.length === 0 ? <Empty>No open payables.</Empty> : (
+      {rows.length === 0 ? <Empty>No open payables.</Empty> : differs && owed === 0 ? null : (
         <div className="overflow-x-auto rounded-2xl border border-line bg-white">
           <table className="w-full text-sm">
             <thead className="border-b border-line text-left text-xs uppercase tracking-wider text-stone">

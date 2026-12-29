@@ -1,3 +1,4 @@
+import { ledgerWrite } from '@/lib/integrations/pdsbooks';
 import { sendMail } from '@/lib/integrations/google';
 import { PLATFORM_IDS, cancelPost, createPost, zernioConfigured } from '@/lib/integrations/zernio';
 import { NextResponse } from 'next/server';
@@ -374,23 +375,50 @@ export async function executeAction(kind: string | undefined, input: Record<stri
       return NextResponse.json({ ok: true, message: `Invoiced ${job.clients.name}${num} — ${usd(price)} in QuickBooks (saved, not emailed).` });
     }
 
+    // QuickBooks is retired for PDS: invoices and payments post to the I AM CFO
+    // ledger. The person has seen the card and pressed Confirm.
     if (kind === 'create_invoice') {
-      if (!iamcfoConfigured()) return notConfigured();
       const customer = clean(input.customer);
-      const amount = Number(input.amount);
       if (!customer) return NextResponse.json({ ok: false, error: 'A customer name is required.' });
-      if (!Number.isFinite(amount) || amount <= 0) return NextResponse.json({ ok: false, error: 'A positive amount is required.' });
-      const res = await iamcfoCreateInvoice({
-        customerName: customer,
-        amount,
-        description: clean(input.description) ?? undefined,
-        dueDate: isDay(input.due_date) ? input.due_date : undefined,
-      });
-      if (res.status === 'not_configured') return notConfigured();
-      if (res.status === 'error') return NextResponse.json({ ok: false, error: writeError(res.message, res.candidates) });
-      const inv = res.data.invoice;
-      const num = inv.docNumber ? ` #${inv.docNumber}` : '';
-      return NextResponse.json({ ok: true, message: `Invoice${num} created in QuickBooks — ${usd(inv.totalAmount)} to ${inv.customer}. Saved in QBO, not emailed.` });
+      if (!isDay(input.date)) return NextResponse.json({ ok: false, error: 'The invoice needs a date.' });
+      const raw = Array.isArray(input.lines) ? (input.lines as Record<string, unknown>[]) : [];
+      if (!raw.length) return NextResponse.json({ ok: false, error: 'The invoice needs at least one line.' });
+      const lines = [];
+      for (const [i, l] of raw.entries()) {
+        const qty = Number.isFinite(Number(l.qty)) && l.qty != null ? Number(l.qty) : 1;
+        const rate = l.rate != null ? Number(l.rate) : l.amount != null ? Number(l.amount) : NaN;
+        if (!Number.isFinite(rate)) return NextResponse.json({ ok: false, error: `Line ${i + 1} needs an amount, or a quantity and a rate.` });
+        if (!clean(l.product) && !clean(l.account)) return NextResponse.json({ ok: false, error: `Line ${i + 1} needs a product (CR, Photography, Detail) or an income account.` });
+        lines.push({ product_service: clean(l.product) ?? undefined, description: clean(l.description) ?? undefined, qty, rate, account: clean(l.account) ?? undefined });
+      }
+      const res = await ledgerWrite(
+        'ledger_create_invoice_v1',
+        { p_invoice: { customer, location: clean(input.location) ?? undefined, invoice_number: clean(input.number) ?? undefined, invoice_date: input.date, due_date: isDay(input.due_date) ? input.due_date : undefined, memo: clean(input.memo) ?? undefined, lines } },
+        true,
+      );
+      if (!res.ok) return NextResponse.json({ ok: false, error: res.message });
+      if (!res.wrote) return NextResponse.json({ ok: false, error: `The books did not post the invoice: ${res.message}` });
+      return NextResponse.json({ ok: true, message: `Invoice posted to the books for ${customer}. It is recorded, not emailed.` });
+    }
+
+    if (kind === 'record_payment') {
+      if (!isDay(input.date)) return NextResponse.json({ ok: false, error: 'The payment needs the date it was received.' });
+      const invoices = (Array.isArray(input.invoices) ? (input.invoices as Record<string, unknown>[]) : [])
+        .map((i) => ({ number: clean(i.number), amount: i.amount != null && Number(i.amount) > 0 ? Number(i.amount) : undefined }))
+        .filter((i): i is { number: string; amount: number | undefined } => Boolean(i.number));
+      if (!invoices.length) return NextResponse.json({ ok: false, error: 'Name at least one invoice.' });
+      const res = await ledgerWrite(
+        'ledger_record_payment_v1',
+        { p_payment: { date: input.date, invoices, bank_account: clean(input.bank_account) ?? undefined, reference: clean(input.reference) ?? undefined } },
+        true,
+      );
+      if (!res.ok) return NextResponse.json({ ok: false, error: res.message });
+      if (!res.wrote) return NextResponse.json({ ok: false, error: `The books did not record the payment: ${res.message}` });
+      return NextResponse.json({ ok: true, message: `Payment recorded in the books against invoice${invoices.length === 1 ? '' : 's'} ${invoices.map((i) => i.number).join(', ')}.` });
+    }
+
+    if (kind === 'create_bill' || kind === 'update_invoice' || kind === 'delete_invoices' || kind === 'invoice_job' || kind === 'resync_books') {
+      return NextResponse.json({ ok: false, error: 'This action worked through QuickBooks, which PDS no longer uses. The books are kept in I AM CFO now.' });
     }
 
     if (kind === 'create_bill') {

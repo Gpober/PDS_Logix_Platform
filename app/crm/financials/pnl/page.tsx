@@ -54,7 +54,7 @@ export default async function PnLPage({ searchParams }: { searchParams: Promise<
             <StatRow label="Net income" value={`${usd2(s.netIncome)} · ${pct(s.netMargin)}`} strong bad={s.netIncome < 0} />
           </div>
         </div>
-        <p className="mt-3 text-[11px] text-stone">Period: {d.period}. Matches QuickBooks’ P&amp;L detail. Ask Zordon to scope it to one client.</p>
+        <p className="mt-3 text-[11px] text-stone">Period: {d.period}. From the I AM CFO books. Ask Zordon to scope it to one client.</p>
       </div>
     </div>
   );

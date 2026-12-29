@@ -534,7 +534,7 @@ export async function getLedgerControl(): Promise<LedgerControl> {
 async function cashPosition(): Promise<{ receivables: { total: number; pastDue: number }; payables: { total: number }; asOf: string }> {
   const now = new Date();
   const [{ data: ar }, { data: ap }, { data: latest }] = await Promise.all([
-    scoped(db().from('ar_aging_detail').select('open_balance,due_date')).gt('open_balance', 0),
+    getOpenInvoices().then((r) => ({ data: r.status === 'ok' ? r.data.invoices.map((i) => ({ open_balance: i.balance, due_date: i.daysPastDue > 0 ? '1970-01-01' : null })) : [] })),
     scoped(db().from('ap_aging').select('open_balance')).gt('open_balance', 0),
     scoped(db().from('journal_entry_lines').select('date')).order('date', { ascending: false }).limit(1).maybeSingle(),
   ]);
@@ -568,47 +568,33 @@ export interface AgingRow {
 
 // A/R aging by customer, sub-customers rolled up to their parent ("Parent:Sub" →
 // "Parent"), bucketed by days past the due date — the accounts-receivable view.
-export async function getArAging(): Promise<BooksResult<{ rows: AgingRow[]; totals: Omit<AgingRow, 'customer'>; asOf: string; ledgerBalance: number | null }>> {
+export async function getArAging(): Promise<BooksResult<{ rows: AgingRow[]; totals: Omit<AgingRow, 'customer'>; asOf: string; ledgerBalance: number | null; invoices: OpenInvoice[] }>> {
   if (!booksConfigured()) return { status: 'not_configured' };
   try {
-    const data = await fetchAll((lo, hi) =>
-      scoped(db().from('ar_aging_detail').select('customer,due_date,open_balance'))
-        .gt('open_balance', 0)
-        .range(lo, hi),
-    ) as unknown as { customer: string | null; due_date: string | null; open_balance: number }[];
-
-    const now = Date.now();
+    // The books' own list of unpaid invoices, not QuickBooks' frozen export.
+    const open = await getOpenInvoices();
+    if (open.status !== 'ok') return open.status === 'error' ? { status: 'error', message: open.message } : { status: 'not_configured' };
     const map = new Map<string, AgingRow>();
-    for (const r of data) {
-      const parent = (r.customer ?? 'Not specified').split(':')[0].trim() || 'Not specified';
+    for (const inv of open.data.invoices) {
+      const parent = (inv.customer || 'Not specified').split(':')[0].trim() || 'Not specified';
       const row = map.get(parent) ?? { customer: parent, current: 0, d31_60: 0, d61_90: 0, d90_plus: 0, total: 0 };
-      const bal = num(r.open_balance);
-      const days = r.due_date ? Math.floor((now - new Date(r.due_date).getTime()) / 86_400_000) : 0;
-      if (days <= 30) row.current += bal;
-      else if (days <= 60) row.d31_60 += bal;
-      else if (days <= 90) row.d61_90 += bal;
-      else row.d90_plus += bal;
-      row.total += bal;
+      const days = inv.daysPastDue;
+      if (days <= 30) row.current += inv.balance;
+      else if (days <= 60) row.d31_60 += inv.balance;
+      else if (days <= 90) row.d61_90 += inv.balance;
+      else row.d90_plus += inv.balance;
+      row.total += inv.balance;
       map.set(parent, row);
     }
     const rows = [...map.values()]
-      .map((r) => ({
-        customer: r.customer,
-        current: round2(r.current), d31_60: round2(r.d31_60), d61_90: round2(r.d61_90),
-        d90_plus: round2(r.d90_plus), total: round2(r.total),
-      }))
-      .sort((a, b) => b.total - a.total);
+      .map((r) => ({ customer: r.customer, current: round2(r.current), d31_60: round2(r.d31_60), d61_90: round2(r.d61_90), d90_plus: round2(r.d90_plus), total: round2(r.total) }))
+      .sort((x, y) => y.total - x.total);
     const totals = rows.reduce(
-      (s, r) => ({
-        current: round2(s.current + r.current), d31_60: round2(s.d31_60 + r.d31_60),
-        d61_90: round2(s.d61_90 + r.d61_90), d90_plus: round2(s.d90_plus + r.d90_plus), total: round2(s.total + r.total),
-      }),
+      (t, r) => ({ current: round2(t.current + r.current), d31_60: round2(t.d31_60 + r.d31_60), d61_90: round2(t.d61_90 + r.d61_90), d90_plus: round2(t.d90_plus + r.d90_plus), total: round2(t.total + r.total) }),
       { current: 0, d31_60: 0, d61_90: 0, d90_plus: 0, total: 0 },
     );
-    const { data: latest } = await scoped(db().from('ar_aging_detail').select('updated_at'))
-      .order('updated_at', { ascending: false }).limit(1).maybeSingle();
     const ledger = await getLedgerControl().then((c) => c.receivable).catch(() => null);
-    return { status: 'ok', data: { rows, totals, asOf: (latest as { updated_at?: string } | null)?.updated_at ?? '', ledgerBalance: ledger } };
+    return { status: 'ok', data: { rows, totals, asOf: open.data.asOf, ledgerBalance: ledger, invoices: open.data.invoices } };
   } catch (e) {
     return { status: 'error', message: e instanceof Error ? e.message : 'Could not read receivables.' };
   }
@@ -994,5 +980,82 @@ export async function getAccountDetail(account: string, range: { from?: string; 
     };
   } catch (e) {
     return { status: 'error', message: e instanceof Error ? e.message : 'Could not read that account.' };
+  }
+}
+
+
+// ---- The I AM CFO ledger's own documents ------------------------------------
+// QuickBooks was retired for PDS on 2026-11-19: the I AM CFO ledger is the
+// system of record. Open invoices, single invoices, payments and new invoices
+// all go through the ledger's own functions in this same database. The
+// ar_aging_detail / ap_aging tables are QuickBooks' last export and are frozen.
+
+export interface OpenInvoice {
+  number: string;
+  customer: string;
+  location: string | null;
+  date: string;
+  due: string | null;
+  total: number;
+  balance: number;
+  daysPastDue: number;
+  source: string | null; // 'native' = entered in I AM CFO, 'qbo_migration' = carried over
+}
+
+export async function getOpenInvoices(customer?: string): Promise<BooksResult<{ asOf: string; totalOpen: number; invoices: OpenInvoice[] }>> {
+  if (!booksConfigured()) return { status: 'not_configured' };
+  try {
+    const { data, error } = await db().rpc('ledger_open_invoices_v1', { p_customer: customer?.trim() || null });
+    if (error) throw new Error(error.message);
+    const d = (data ?? {}) as { asOf?: string; totalOpen?: number; invoices?: Record<string, unknown>[] };
+    const invoices = (d.invoices ?? []).map((i) => ({
+      number: String(i.number ?? ''),
+      customer: String(i.customer ?? 'Not specified'),
+      location: (i.location as string | null) ?? null,
+      date: String(i.date ?? ''),
+      due: (i.due as string | null) ?? null,
+      total: num(i.total),
+      balance: num(i.balance),
+      daysPastDue: Math.max(0, Math.round(num(i.daysPastDue))),
+      source: (i.source as string | null) ?? null,
+    }));
+    return { status: 'ok', data: { asOf: d.asOf ?? new Date().toISOString().slice(0, 10), totalOpen: round2(num(d.totalOpen) || invoices.reduce((t, i) => t + i.balance, 0)), invoices } };
+  } catch (e) {
+    return { status: 'error', message: e instanceof Error ? e.message : 'Could not read open invoices.' };
+  }
+}
+
+export async function getLedgerInvoice(number: string): Promise<BooksResult<unknown>> {
+  if (!booksConfigured()) return { status: 'not_configured' };
+  try {
+    const { data, error } = await db().rpc('ledger_invoice_v1', { p_invoice_number: number.trim() });
+    if (error) throw new Error(error.message);
+    return { status: 'ok', data };
+  } catch (e) {
+    return { status: 'error', message: e instanceof Error ? e.message : 'Could not read that invoice.' };
+  }
+}
+
+export const ledgerWriteConfigured = (): boolean => booksConfigured() && Boolean(process.env.LEDGER_WRITE_KEY);
+
+export interface LedgerWrite { ok: boolean; wrote: boolean; status: string | null; message: string; data: unknown }
+
+/** Call one of the ledger's write functions. With confirm false it only previews. */
+export async function ledgerWrite(fn: 'ledger_create_invoice_v1' | 'ledger_record_payment_v1', args: Record<string, unknown>, confirm: boolean): Promise<LedgerWrite> {
+  if (!booksConfigured()) return { ok: false, wrote: false, status: null, message: 'The books are not connected.', data: null };
+  const key = process.env.LEDGER_WRITE_KEY;
+  if (!key) return { ok: false, wrote: false, status: null, message: 'This site can read the books but is not set up to write to them yet: its ledger write key is missing.', data: null };
+  try {
+    const { data, error } = await db().rpc(fn, { p_key: key, ...args, p_confirm: confirm });
+    if (error) throw new Error(error.message);
+    const d = (data ?? {}) as { status?: string; reason?: string; message?: string };
+    const status = d.status ?? null;
+    if (status && ['rejected', 'not_found', 'already_posted'].includes(status)) {
+      return { ok: false, wrote: false, status, message: d.reason || d.message || `The books refused this (${status}).`, data };
+    }
+    const wrote = Boolean(status && ['posted', 'created', 'updated'].includes(status));
+    return { ok: true, wrote, status, message: d.message || (wrote ? 'Posted to the books.' : 'Preview only; nothing was posted.'), data };
+  } catch (e) {
+    return { ok: false, wrote: false, status: null, message: e instanceof Error ? e.message : 'The books did not answer.', data: null };
   }
 }

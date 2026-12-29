@@ -1,7 +1,7 @@
 import { createServiceSupabase, serviceConfigured } from '@/lib/supabase/service';
 import { createServerSupabase } from '@/lib/supabase/server';
 import { listAccounts, zernioConfigured } from '@/lib/integrations/zernio';
-import { iamcfoConfigured, iamcfoConnected } from '@/lib/integrations/iamcfo';
+import { booksConfigured } from '@/lib/integrations/pdsbooks';
 import { googleStatus } from '@/lib/integrations/google';
 
 // The setup checklist: what is connected and what is still to do. Every check
@@ -33,7 +33,7 @@ export async function getSetupSteps(): Promise<SetupStep[]> {
     svc ? count(svc.from('mcp_connectors').select('*', { count: 'exact', head: true }).is('revoked_at', null)) : 0,
     count(sb.from('production_goals').select('*', { count: 'exact', head: true })),
     zernioConfigured() ? safe(listAccounts().then((a) => a.filter((x) => x.active)), []) : [],
-    iamcfoConfigured() ? safe(iamcfoConnected(), false) : false,
+    Promise.resolve(booksConfigured()),
     safe(googleStatus(), { configured: false, connected: false, email: null, canReadMail: false, canSendMail: false, canReadDrive: false }),
   ]);
 
@@ -41,7 +41,7 @@ export async function getSetupSteps(): Promise<SetupStep[]> {
     {
       key: 'books',
       title: 'Books',
-      why: 'Profit, receivables and payables come from the QuickBooks ledger through I AM CFO.',
+      why: 'Profit, receivables and payables come straight from the books kept in I AM CFO.',
       done: books,
       detail: books ? 'Connected to the Pride Dealer Services books.' : 'Not reachable right now.',
       href: '/crm/financials',

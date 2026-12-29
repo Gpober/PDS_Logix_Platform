@@ -46,6 +46,8 @@ import {
 import {
   getAccountBreakdown,
   getArAging,
+  getOpenInvoices,
+  getLedgerInvoice,
   getApAging,
   getBalanceSheet,
   getBooksFreshness,
@@ -144,7 +146,14 @@ const BOOKS_NOT_CONFIGURED = {
 
 // ---- tool schemas -----------------------------------------------------------
 
-export const ASSISTANT_TOOLS: Anthropic.Tool[] = [
+// QuickBooks was retired for PDS on 2026-11-19. These tools read or wrote
+// QuickBooks through the partner API, so they are no longer offered. Their
+// ledger replacements are get_invoices, create_invoice and record_payment.
+const RETIRED_WITH_QUICKBOOKS = new Set([
+  'get_bills', 'find_duplicate_invoices', 'invoice_job', 'create_bill', 'update_invoice', 'delete_invoices', 'resync_books',
+]);
+
+const ALL_TOOLS: Anthropic.Tool[] = [
   {
     name: 'data_overview',
     description:
@@ -281,15 +290,12 @@ export const ASSISTANT_TOOLS: Anthropic.Tool[] = [
   {
     name: 'get_invoices',
     description:
-      'SEE invoices from QuickBooks — dates, due dates, amounts, balances (paid vs open), customers, and when each was ENTERED in QuickBooks. Pass a specific `number` to pull one, or omit it to list newest-first (set open_only for just the unpaid ones). Use created_from/created_to to answer "what was entered/booked in August?" — it filters on the entry date, so it CATCHES an invoice dated in July but keyed in during August, which a question about invoice dates would miss. Read-only.',
+      "INVOICES in the books. PDS keeps its books in the I AM CFO ledger (QuickBooks was retired on 2026-11-19), and this reads the ledger's own records. With no arguments it lists every UNPAID invoice: number, customer, location, date, due date, balance and days past due, with the total open. Pass `number` to pull one invoice in full (lines, payments applied, balance). Pass `customer` to list one customer's unpaid invoices. Use for 'what's open', 'did invoice 5951 get paid', 'what does Manheim owe'. An invoice marked source 'qbo_migration' was carried over from QuickBooks.",
     input_schema: {
       type: 'object',
       properties: {
         number: { type: 'string', description: 'A specific invoice number to look up (optional).' },
-        open_only: { type: 'boolean', description: 'When listing, only invoices with an outstanding balance.' },
-        limit: { type: 'number', description: 'Max invoices to list (default 50, max 200).' },
-        created_from: { type: 'string', description: 'YYYY-MM-DD. Only invoices ENTERED in QuickBooks on/after this date — regardless of the date on the invoice.' },
-        created_to: { type: 'string', description: 'YYYY-MM-DD, inclusive of the whole day. Only invoices ENTERED in QuickBooks on/before this date.' },
+        customer: { type: 'string', description: 'Only this customer\'s unpaid invoices (optional).' },
       },
     },
   },
@@ -693,16 +699,50 @@ export const ASSISTANT_TOOLS: Anthropic.Tool[] = [
   {
     name: 'create_invoice',
     description:
-      "PROPOSE creating an ad-hoc invoice in QuickBooks (money a client owes us) not tied to one job. Does NOT post — asks the user to confirm first. Give the customer/client name as it appears in the books, the amount, and a short description. Optionally a due date. The invoice is SAVED in QBO, not emailed.",
+      "PROPOSE creating an invoice in the books (the I AM CFO ledger): debit receivables, credit income. Does NOT post; the person confirms on a card first. Give the customer exactly as the books name them (check get_invoices or client_financials for the spelling), the invoice date, and one or more lines. Each line is PDS's way, a product with qty and rate ('CR', 'Photography', 'Detail' map to their income accounts), or a description with an amount and an income account. Optionally a number, due date, location (e.g. 'Manheim Dallas') and memo. The invoice is recorded in the books, not emailed to the customer.",
     input_schema: {
       type: 'object',
       properties: {
-        customer: { type: 'string', description: 'Customer/client name.' },
-        amount: { type: 'number', description: 'Invoice total in USD.' },
-        description: { type: 'string', description: 'What the invoice is for (the line description).' },
+        customer: { type: 'string', description: 'Customer name as the books have it.' },
+        date: { type: 'string', description: 'Invoice date YYYY-MM-DD.' },
         due_date: { type: 'string', description: 'YYYY-MM-DD (optional).' },
+        number: { type: 'string', description: 'Invoice number (optional; the books assign one if omitted).' },
+        location: { type: 'string', description: "Location, e.g. 'Manheim Dallas' (optional)." },
+        memo: { type: 'string', description: 'Optional memo.' },
+        lines: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              product: { type: 'string', description: "CR, Photography, Detail … (or give an account instead)." },
+              qty: { type: 'number' },
+              rate: { type: 'number' },
+              description: { type: 'string' },
+              amount: { type: 'number', description: 'Line amount, when not using qty and rate.' },
+              account: { type: 'string', description: 'Income account name, when not using a product.' },
+            },
+          },
+        },
       },
-      required: ['customer', 'amount'],
+      required: ['customer', 'date', 'lines'],
+    },
+  },
+  {
+    name: 'record_payment',
+    description:
+      "PROPOSE recording money received against one or more unpaid invoices in the books (one deposit paying several invoices is one call). Does NOT post; the person confirms on a card first. Check get_invoices first so the invoice numbers and balances are right. Amount per invoice defaults to its full balance; an overpayment is refused by the books. Give the date the money arrived, and the bank account and a reference (check or ACH number) when known. Use for 'Manheim paid 5951 and 5952', 'mark the November 15 invoices paid'.",
+    input_schema: {
+      type: 'object',
+      properties: {
+        date: { type: 'string', description: 'Date the payment was received, YYYY-MM-DD.' },
+        invoices: {
+          type: 'array',
+          items: { type: 'object', properties: { number: { type: 'string' }, amount: { type: 'number', description: 'Omit to pay the full balance.' } }, required: ['number'] },
+        },
+        bank_account: { type: 'string', description: 'Bank account the money landed in, as the books name it (optional).' },
+        reference: { type: 'string', description: 'Check or ACH reference (optional).' },
+      },
+      required: ['date', 'invoices'],
     },
   },
   {
@@ -844,6 +884,8 @@ export const ASSISTANT_TOOLS: Anthropic.Tool[] = [
   },
 ];
 
+export const ASSISTANT_TOOLS: Anthropic.Tool[] = ALL_TOOLS.filter((t) => !RETIRED_WITH_QUICKBOOKS.has(t.name));
+
 // UI labels (kept in sync with TOOL_LABELS in AssistantChat.tsx).
 export const TOOL_LABELS: Record<string, string> = {
   data_overview: 'Getting oriented',
@@ -877,6 +919,7 @@ export const TOOL_LABELS: Record<string, string> = {
   mailbox: 'Reading the mailbox',
   documents: 'Looking in Drive',
   send_email: 'Preparing an email',
+  record_payment: 'Preparing a payment',
   recruiting: 'Reading the recruiting pipeline',
   social_media: 'Reading social media',
   schedule_social_post: 'Preparing a social post',
@@ -912,11 +955,7 @@ export const ACTION_TOOLS = [
   'create_asset',
   'create_job',
   'update_job',
-  'invoice_job',
   'create_invoice',
-  'create_bill',
-  'update_invoice',
-  'delete_invoices',
   'import_contacts',
   'import_staff',
   'import_time',
@@ -925,10 +964,7 @@ export const ACTION_TOOLS = [
   'schedule_social_post',
   'cancel_social_post',
   'send_email',
-  // Pulls rather than pushes, so nothing in QuickBooks changes — but it rewrites
-  // the ledger every report reads from and can run for minutes, which is enough
-  // to deserve a confirmation rather than firing on a stray question.
-  'resync_books',
+  'record_payment',
 ];
 
 // ---- dispatch ---------------------------------------------------------------
@@ -1103,26 +1139,22 @@ async function dispatch(name: string, input: Json): Promise<unknown> {
 
     case 'get_invoices': {
       const number = typeof input.number === 'string' && input.number.trim() ? input.number.trim() : undefined;
-      const createdFrom = dateArg(input.created_from);
-      const createdTo = dateArg(input.created_to);
-      const res = await getInvoices({
-        number,
-        openOnly: input.open_only === true,
-        limit: clamp(input.limit, 50, 200),
-        createdFrom,
-        createdTo,
-      });
+      if (number) {
+        const one = await getLedgerInvoice(number);
+        if (one.status === 'not_configured') return BOOKS_NOT_CONFIGURED;
+        if (one.status === 'error') return { error: one.message };
+        return { invoice: one.data, source: 'I AM CFO ledger (PDS books of record)' };
+      }
+      const res = await getOpenInvoices(typeof input.customer === 'string' ? input.customer : undefined);
       if (res.status === 'not_configured') return BOOKS_NOT_CONFIGURED;
       if (res.status === 'error') return { error: res.message };
-      const d = res.data;
-      // Name the clock the list was filtered on, so "entered in August" is
-      // never read back as "dated in August".
-      const basis = createdFrom || createdTo
-        ? { basis: 'entered in QuickBooks', createdFrom, createdTo }
-        : {};
-      return number
-        ? { found: d.found ?? false, invoice: d.invoice ?? null }
-        : { count: d.count ?? 0, ...basis, invoices: d.invoices ?? [] };
+      return {
+        as_of: res.data.asOf,
+        total_open: res.data.totalOpen,
+        count: res.data.invoices.length,
+        unpaid_invoices: res.data.invoices,
+        source: 'I AM CFO ledger (PDS books of record)',
+      };
     }
 
     case 'get_bills': {
@@ -1277,7 +1309,7 @@ async function dispatch(name: string, input: Json): Promise<unknown> {
           current: r.current, d31_60: r.d31_60, d61_90: r.d61_90, d90_plus: r.d90_plus, total: r.total,
         })),
         receivable_per_the_ledger: d.ledgerBalance,
-        source: 'QuickBooks A/R aging (PDS Logix books of record)',
+        source: 'I AM CFO ledger: unpaid invoices (PDS books of record)',
       };
     }
 
@@ -1361,7 +1393,7 @@ async function dispatch(name: string, input: Json): Promise<unknown> {
           d.ledgerBalance !== null && Math.abs(d.ledgerBalance - d.totals.total) >= 1
             ? 'The ledger (which the balance sheet and monthly packet use) and the open-bill list disagree. Report owed_per_the_ledger as what is owed. The listed bills are leftovers from QuickBooks, which PDS no longer uses (the books are kept in I AM CFO now): their balance was cleared in the ledger. Describe them as old QuickBooks leftovers, not money owed.'
             : undefined,
-        source: 'QuickBooks A/P aging (PDS Logix books of record)',
+        source: 'I AM CFO ledger for the balance; the bill list is QuickBooks\' frozen export',
       };
     }
 
@@ -1506,7 +1538,7 @@ async function dispatch(name: string, input: Json): Promise<unknown> {
         books_as_of: res.data.asOf,
         ledger_lines: res.data.lineCount,
         message:
-          'This is the latest data in the mirror. QuickBooks syncs on a schedule; propose resync_books to pull it again now.',
+          "This is the date of the latest entry in the I AM CFO ledger, which is PDS's system of record. There is nothing to re-sync: QuickBooks is retired.",
       };
     }
 
@@ -1630,6 +1662,7 @@ async function dispatch(name: string, input: Json): Promise<unknown> {
     case 'schedule_social_post':
     case 'cancel_social_post':
     case 'send_email':
+    case 'record_payment':
       return { error: 'This action must be confirmed by the user; it cannot run directly.' };
 
     default:

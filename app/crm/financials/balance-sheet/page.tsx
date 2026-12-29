@@ -22,7 +22,7 @@ export default async function BalanceSheetPage() {
     <div className="space-y-6">
       <p className="text-center text-sm text-stone">As of {fdate(d.asOf)}</p>
       <p className="mx-auto max-w-2xl text-center text-xs text-stone">
-        This is the book balance from the QuickBooks ledger. Bank lines show what the books say, which can differ from
+        This is the book balance from the I AM CFO ledger. Bank lines show what the books say, which can differ from
         the bank until the accounts are reconciled; a negative bank line means the books need attention, not that the
         account is overdrawn.
       </p>

@@ -9,7 +9,7 @@ export function BooksNote() {
   return (
     <Empty>
       The books aren’t connected yet. Set <code>PDS_BOOKS_SUPABASE_URL</code> / <code>PDS_BOOKS_SUPABASE_KEY</code> in the
-      environment (the same QuickBooks ledger the I AM CFO dashboards read), then reload.
+      environment (the I AM CFO ledger for PDS), then reload.
     </Empty>
   );
 }
