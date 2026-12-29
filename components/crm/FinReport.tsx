@@ -51,7 +51,7 @@ export function PeriodChips({ basePath, current }: { basePath: string; current: 
 }
 
 // A section of account lines with a subtotal — used by P&L and Balance Sheet.
-export function AccountSection({ title, lines, total, negate }: { title: string; lines: { account: string; amount: number }[]; total: number; negate?: boolean }) {
+export function AccountSection({ title, lines, total, negate, hrefFor }: { title: string; lines: { account: string; amount: number }[]; total: number; negate?: boolean; hrefFor?: (account: string) => string }) {
   return (
     <div className="rounded-2xl border border-line bg-white p-5">
       <div className="mb-2 flex items-center justify-between">
@@ -62,9 +62,21 @@ export function AccountSection({ title, lines, total, negate }: { title: string;
         {lines.length === 0 ? (
           <p className="text-stone">—</p>
         ) : (
-          lines.map((l) => (
-            <StatRow key={l.account} label={l.account} value={usd2(negate ? -l.amount : l.amount)} muted />
-          ))
+          lines.map((l) =>
+            hrefFor ? (
+              <Link
+                key={l.account}
+                href={hrefFor(l.account)}
+                title="See the entries behind this number"
+                className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-0.5 text-stone transition-colors hover:bg-blush/60 hover:text-ink"
+              >
+                <span>{l.account}</span>
+                <span className="tabular-nums underline decoration-dotted underline-offset-4">{usd2(negate ? -l.amount : l.amount)}</span>
+              </Link>
+            ) : (
+              <StatRow key={l.account} label={l.account} value={usd2(negate ? -l.amount : l.amount)} muted />
+            ),
+          )
         )}
       </div>
     </div>

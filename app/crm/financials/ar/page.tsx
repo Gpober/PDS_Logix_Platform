@@ -32,8 +32,10 @@ export default async function ArPage() {
             Open invoices total {usd2(totals.total)}; the books carry {usd2(ledgerBalance)} in receivables, a difference of {usd2(totals.total - ledgerBalance)}.
           </p>
           <p className="mx-auto mt-1 max-w-2xl text-stone">
-            The balance sheet and the monthly packet use the ledger figure. A difference usually means a payment or credit was recorded by journal entry
-            instead of against the invoice, so the invoice still shows open.
+            The balance sheet and the monthly packet use the ledger figure.{' '}
+            {totals.total < ledgerBalance
+              ? 'The open-invoice list from QuickBooks is short of it, so invoices are missing from that list or it has not synced. Until that is fixed, this page cannot say who the money is owed by.'
+              : 'A payment or credit was probably recorded by journal entry instead of against the invoice, so the invoice still shows open.'}
           </p>
         </div>
       )}

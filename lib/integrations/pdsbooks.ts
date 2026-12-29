@@ -550,7 +550,8 @@ async function cashPosition(): Promise<{ receivables: { total: number; pastDue: 
   const control = await getLedgerControl().catch(() => null);
   const openBills = ((ap ?? []) as { open_balance: number }[]).reduce((s, r) => s + num(r.open_balance), 0);
   return {
-    receivables: { total: round2(total), pastDue: round2(pastDue) },
+    // Same rule for receivables: the ledger balance is what the books carry.
+    receivables: { total: control ? control.receivable : round2(total), pastDue: round2(pastDue) },
     payables: { total: control ? control.payable : round2(openBills) },
     asOf: (latest as { date?: string } | null)?.date ?? '',
   };
@@ -919,5 +920,79 @@ export async function getCashFlowStatement(range?: { from?: string; to?: string 
     };
   } catch (e) {
     return { status: 'error', message: e instanceof Error ? e.message : 'Could not build the cash-flow statement.' };
+  }
+}
+
+
+// ---- Drill-down: the entries behind one account's number --------------------
+
+export interface AccountLine {
+  date: string;
+  type: string | null;
+  number: string | null;
+  name: string | null;
+  memo: string | null;
+  klass: string | null;
+  debit: number;
+  credit: number;
+}
+
+export interface AccountDetail {
+  account: string;
+  from: string | null;
+  to: string;
+  accountType: string | null;
+  lines: AccountLine[];      // newest first, capped
+  lineCount: number;         // every posting line in the window
+  totalDebit: number;
+  totalCredit: number;
+  net: number;               // in the account's natural direction (income and liabilities: credit minus debit)
+}
+
+const CREDIT_NORMAL = /income|revenue|liabilit|equity|payable|credit card/i;
+
+/** Every posting line for one account in a window. `from` omitted = since the start of the books. */
+export async function getAccountDetail(account: string, range: { from?: string; to: string }, cap = 500): Promise<BooksResult<AccountDetail>> {
+  if (!booksConfigured()) return { status: 'not_configured' };
+  try {
+    type Row = RawLine & { number: string | null; name: string | null; vendor: string | null; memo: string | null; class: string | null };
+    const rows = (await fetchAll((lo, hi) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let q: any = scoped(db().from('journal_entry_lines').select('entry_number,customer,vendor,name,account,account_type,debit,credit,posting,type,date,number,memo,class'))
+        .eq('account', account)
+        .lte('date', range.to);
+      if (range.from) q = q.gte('date', range.from);
+      return q.order('date', { ascending: false }).range(lo, hi);
+    })) as Row[];
+    const posting = filterPosting(rows);
+    const totalDebit = round2(posting.reduce((t, l) => t + num(l.debit), 0));
+    const totalCredit = round2(posting.reduce((t, l) => t + num(l.credit), 0));
+    const accountType = posting[0]?.account_type ?? rows[0]?.account_type ?? null;
+    const creditNormal = CREDIT_NORMAL.test(accountType ?? '');
+    return {
+      status: 'ok',
+      data: {
+        account,
+        from: range.from ?? null,
+        to: range.to,
+        accountType,
+        lineCount: posting.length,
+        totalDebit,
+        totalCredit,
+        net: round2(creditNormal ? totalCredit - totalDebit : totalDebit - totalCredit),
+        lines: posting.slice(0, cap).map((l) => ({
+          date: String(l.date ?? '').slice(0, 10),
+          type: l.type,
+          number: l.number,
+          name: l.name || l.customer || l.vendor || null,
+          memo: l.memo,
+          klass: l.class,
+          debit: num(l.debit),
+          credit: num(l.credit),
+        })),
+      },
+    };
+  } catch (e) {
+    return { status: 'error', message: e instanceof Error ? e.message : 'Could not read that account.' };
   }
 }
