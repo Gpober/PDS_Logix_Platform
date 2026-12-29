@@ -34,7 +34,7 @@ export default async function ArPage() {
           <p className="mx-auto mt-1 max-w-2xl text-stone">
             The balance sheet and the monthly packet use the ledger figure.{' '}
             {totals.total < ledgerBalance
-              ? 'The open-invoice list from QuickBooks is short of it, so invoices are missing from that list or it has not synced. Until that is fixed, this page cannot say who the money is owed by.'
+              ? 'The invoice-by-invoice list on this page still comes from the old QuickBooks export, which stopped when the books moved to I AM CFO, so it cannot yet say who the money is owed by. The total above is right; the breakdown by customer is being rebuilt from the ledger.'
               : 'A payment or credit was probably recorded by journal entry instead of against the invoice, so the invoice still shows open.'}
           </p>
         </div>

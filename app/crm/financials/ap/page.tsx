@@ -19,7 +19,7 @@ export default async function ApPage() {
 
   return (
     <div className="space-y-6">
-      <p className="text-center text-sm text-stone">Accounts payable: what the books carry, and the open bills in QuickBooks by age</p>
+      <p className="text-center text-sm text-stone">Accounts payable: what the books carry today</p>
 
       <div className="flex justify-center"><ExportButton raw fileName="PDS payables aging" sheet="Payables" rows={rows.map((r) => ({ Vendor: r.vendor, Current: r.current, '31-60': r.d31_60, '61-90': r.d61_90, '90+': r.d90_plus, Total: r.total }))} /></div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
@@ -33,12 +33,12 @@ export default async function ApPage() {
       {differs && (
         <div className="rounded-2xl border border-[#FBBF24]/50 bg-[#FBBF24]/10 p-5 text-center text-sm text-ink">
           <p className="font-medium">
-            The books carry {usd2(owed)} in payables. QuickBooks still lists {billCount} bill{billCount === 1 ? '' : 's'} as open, totaling {usd2(totals.total)}.
+            The books carry {usd2(owed)} in payables. The list below is {billCount} old bill{billCount === 1 ? '' : 's'} left over from QuickBooks, totaling {usd2(totals.total)}.
           </p>
           <p className="mx-auto mt-1 max-w-2xl text-stone">
-            Those bills are dated {fdate(oldestBill)} to {fdate(newestBill)}. Their balance was cleared in the ledger by journal entry, but the bills
-            themselves were never marked paid, so QuickBooks keeps showing them. The balance sheet and the monthly packet use the ledger figure.
-            The list below is what needs closing out in QuickBooks, not money owed today.
+            Those bills are dated {fdate(oldestBill)} to {fdate(newestBill)}, from before the books moved to I AM CFO. Their balance was cleared in the
+            ledger, but the bills were never marked paid in QuickBooks, so its last export still lists them. The balance sheet and the monthly packet
+            use the ledger figure. Nothing on this list is money owed today.
           </p>
         </div>
       )}

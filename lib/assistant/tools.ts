@@ -1359,7 +1359,7 @@ async function dispatch(name: string, input: Json): Promise<unknown> {
         vendors: d.rows,
         note:
           d.ledgerBalance !== null && Math.abs(d.ledgerBalance - d.totals.total) >= 1
-            ? 'The ledger (which the balance sheet and monthly packet use) and the open-bill list disagree. Report owed_per_the_ledger as what is owed. The listed bills were cleared by journal entry but never marked paid, so they still show open in QuickBooks: describe them as bills to close out, not money owed.'
+            ? 'The ledger (which the balance sheet and monthly packet use) and the open-bill list disagree. Report owed_per_the_ledger as what is owed. The listed bills are leftovers from QuickBooks, which PDS no longer uses (the books are kept in I AM CFO now): their balance was cleared in the ledger. Describe them as old QuickBooks leftovers, not money owed.'
             : undefined,
         source: 'QuickBooks A/P aging (PDS Logix books of record)',
       };
