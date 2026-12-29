@@ -47,6 +47,8 @@ import {
   getAccountBreakdown,
   getArAging,
   getOpenInvoices,
+  getAccountDetail,
+  getEntryDetail,
   getLedgerInvoice,
   getApAging,
   getBalanceSheet,
@@ -383,6 +385,26 @@ const ALL_TOOLS: Anthropic.Tool[] = [
     description:
       "WHO WE OWE — open vendor bills from the books, bucketed by days past the due date (current / 31-60 / 61-90 / 90+), per vendor with totals. Use for 'what do we owe', 'which bills are late', 'who should we pay first', or the payables side of a cash review. For money owed TO us use ar_aging.",
     input_schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'account_detail',
+    description:
+      "The ENTRIES behind one number in the books: every line posted to one account in a window, newest first (date, entry number, type, name, memo, debit, credit), with the account's totals. Use when asked 'what's in X', 'what makes up that number', 'show me the detail', or to explain a figure from the P&L or balance sheet. Give the account name exactly as the P&L or balance sheet shows it. `from` omitted means since the start of the books; for a P&L account pass the period's first day. Returns up to 60 lines plus the count of all of them, and a link to the full list on the site.",
+    input_schema: {
+      type: 'object',
+      properties: {
+        account: { type: 'string', description: 'Account name exactly as the books have it.' },
+        from: { type: 'string', description: 'First day YYYY-MM-DD (optional).' },
+        to: { type: 'string', description: 'Last day YYYY-MM-DD (optional, default today).' },
+      },
+      required: ['account'],
+    },
+  },
+  {
+    name: 'journal_entry',
+    description:
+      "ONE journal entry in full: every account it touched, debits against credits, with its date, type and whether it was entered in I AM CFO or carried over from QuickBooks. Give the entry number from account_detail or get_invoices (like IAM-000029 or JE-012345). Use to trace exactly what was booked.",
+    input_schema: { type: 'object', properties: { entry: { type: 'string', description: 'Entry number, e.g. IAM-000029.' } }, required: ['entry'] },
   },
   {
     name: 'balance_sheet',
@@ -914,6 +936,8 @@ export const TOOL_LABELS: Record<string, string> = {
   ar_aging: 'Aging receivables',
   ap_aging: 'Aging payables',
   balance_sheet: 'Reading the balance sheet',
+  account_detail: 'Pulling the entries',
+  journal_entry: 'Opening the entry',
   payroll: 'Adding up payroll',
   attention_check: 'Checking what needs attention',
   mailbox: 'Reading the mailbox',
@@ -1395,6 +1419,41 @@ async function dispatch(name: string, input: Json): Promise<unknown> {
             : undefined,
         source: 'I AM CFO ledger for the balance; the bill list is QuickBooks\' frozen export',
       };
+    }
+
+    case 'account_detail': {
+      const account = typeof input.account === 'string' ? input.account.trim() : '';
+      if (!account) return { error: 'Name the account.' };
+      const to = dateArg(input.to) ?? new Date().toISOString().slice(0, 10);
+      const from = dateArg(input.from);
+      const res = await getAccountDetail(account, { from, to }, 60);
+      if (res.status === 'not_configured') return BOOKS_NOT_CONFIGURED;
+      if (res.status === 'error') return { error: res.message };
+      const d = res.data;
+      if (d.lineCount === 0) return { account, entries: 0, note: 'Nothing is posted to an account with exactly that name in that window. Check the spelling against the P&L or balance sheet.' };
+      return {
+        account: d.account,
+        account_type: d.accountType,
+        from: d.from ?? 'start of the books',
+        to: d.to,
+        net: d.net,
+        total_debits: d.totalDebit,
+        total_credits: d.totalCredit,
+        entries: d.lineCount,
+        showing: d.lines.length,
+        lines: d.lines,
+        full_list_on_site: `/crm/financials/account?account=${encodeURIComponent(d.account)}${d.from ? `&from=${d.from}` : ''}&to=${d.to}&back=balance-sheet`,
+      };
+    }
+
+    case 'journal_entry': {
+      const entry = typeof input.entry === 'string' ? input.entry.trim() : '';
+      if (!entry) return { error: 'Give the entry number.' };
+      const res = await getEntryDetail(entry);
+      if (res.status === 'not_configured') return BOOKS_NOT_CONFIGURED;
+      if (res.status === 'error') return { error: res.message };
+      if (!res.data) return { error: `There is no entry numbered ${entry} in the books.` };
+      return { ...res.data, on_site: `/crm/financials/entry?n=${encodeURIComponent(res.data.entry)}` };
     }
 
     case 'balance_sheet': {

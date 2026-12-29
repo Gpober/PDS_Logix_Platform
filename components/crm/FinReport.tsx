@@ -14,14 +14,17 @@ export function BooksNote() {
   );
 }
 
-export function Kpi({ label, value, sub, bad }: { label: string; value: string; sub?: string; bad?: boolean }) {
-  return (
-    <div className="rounded-2xl border border-line bg-white p-4 text-center">
+export function Kpi({ label, value, sub, bad, href }: { label: string; value: string; sub?: string; bad?: boolean; href?: string }) {
+  const body = (
+    <>
       <p className="text-[11px] uppercase tracking-wider text-stone">{label}</p>
       <p className={'mt-1 font-display text-xl tabular-nums ' + (bad ? 'text-[#B91C1C]' : 'text-ink')}>{value}</p>
       {sub && <p className="text-[11px] text-stone">{sub}</p>}
-    </div>
+    </>
   );
+  const box = 'block rounded-2xl border border-line bg-white p-4 text-center';
+  // A number with an href opens the entries behind it.
+  return href ? <Link href={href} className={box + ' transition-colors hover:border-tulip/60'}>{body}</Link> : <div className={box}>{body}</div>;
 }
 
 export function StatRow({ label, value, muted, strong, bad, indent }: { label: string; value: string; muted?: boolean; strong?: boolean; bad?: boolean; indent?: boolean }) {

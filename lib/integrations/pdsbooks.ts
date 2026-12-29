@@ -921,6 +921,7 @@ export interface AccountLine {
   klass: string | null;
   debit: number;
   credit: number;
+  entry: string | null;      // the journal entry this line belongs to
 }
 
 export interface AccountDetail {
@@ -968,6 +969,7 @@ export async function getAccountDetail(account: string, range: { from?: string; 
         net: round2(creditNormal ? totalCredit - totalDebit : totalDebit - totalCredit),
         lines: posting.slice(0, cap).map((l) => ({
           date: String(l.date ?? '').slice(0, 10),
+          entry: (l as { entry_number?: string | null }).entry_number ?? null,
           type: l.type,
           number: l.number,
           name: l.name || l.customer || l.vendor || null,
@@ -1058,4 +1060,106 @@ export async function ledgerWrite(fn: 'ledger_create_invoice_v1' | 'ledger_recor
   } catch (e) {
     return { ok: false, wrote: false, status: null, message: e instanceof Error ? e.message : 'The books did not answer.', data: null };
   }
+}
+
+
+// ---- One journal entry in full ----------------------------------------------
+
+export interface EntryLine { account: string; accountType: string | null; name: string | null; klass: string | null; memo: string | null; debit: number; credit: number }
+export interface EntryDetail {
+  entry: string;
+  date: string;
+  type: string | null;
+  number: string | null;
+  source: 'I AM CFO' | 'QuickBooks history';
+  writtenAt: string | null;
+  totalDebit: number;
+  totalCredit: number;
+  lines: EntryLine[];
+}
+
+/** Both sides of one journal entry, so any number can be traced to what was booked. */
+export async function getEntryDetail(entry: string): Promise<BooksResult<EntryDetail | null>> {
+  if (!booksConfigured()) return { status: 'not_configured' };
+  try {
+    const { data, error } = await scoped(
+      db().from('journal_entry_lines').select('entry_number,line_sequence,date,type,number,name,customer,vendor,class,memo,account,account_type,debit,credit,source,created_at'),
+    ).eq('entry_number', entry.trim()).order('line_sequence', { ascending: true }).limit(500);
+    if (error) throw new Error(error.message);
+    const rows = (data ?? []) as Record<string, unknown>[];
+    if (!rows.length) return { status: 'ok', data: null };
+    const lines = rows.map((r) => ({
+      account: String(r.account ?? ''),
+      accountType: (r.account_type as string | null) ?? null,
+      name: ((r.name || r.customer || r.vendor) as string | null) ?? null,
+      klass: (r.class as string | null) ?? null,
+      memo: (r.memo as string | null) ?? null,
+      debit: num(r.debit),
+      credit: num(r.credit),
+    }));
+    const head = rows[0];
+    return {
+      status: 'ok',
+      data: {
+        entry: String(head.entry_number),
+        date: String(head.date ?? '').slice(0, 10),
+        type: (head.type as string | null) ?? null,
+        number: (head.number as string | null) ?? null,
+        source: head.source === 'iamcfo' ? 'I AM CFO' : 'QuickBooks history',
+        writtenAt: (head.created_at as string | null) ?? null,
+        totalDebit: round2(lines.reduce((t, l) => t + l.debit, 0)),
+        totalCredit: round2(lines.reduce((t, l) => t + l.credit, 0)),
+        lines,
+      },
+    };
+  } catch (e) {
+    return { status: 'error', message: e instanceof Error ? e.message : 'Could not read that entry.' };
+  }
+}
+
+export interface InvoiceDetail {
+  number: string; customer: string; location: string | null; date: string; due: string | null; terms: string | null;
+  memo: string | null; status: string; total: number; balance: number; source: string | null; ledgerEntry: string | null;
+  lines: { description: string | null; product: string | null; klass: string | null; qty: number; rate: number; amount: number }[];
+  payments: { date: string | null; amount: number; reference: string | null; entry: string | null; bank: string | null; reversed: boolean }[];
+}
+
+/** One invoice with its lines and the payments applied to it. */
+export async function getInvoiceDetail(number: string): Promise<BooksResult<InvoiceDetail | null>> {
+  const res = await getLedgerInvoice(number);
+  if (res.status !== 'ok') return res;
+  const d = (res.data ?? {}) as { invoice?: Record<string, unknown>; lines?: Record<string, unknown>[]; payments?: Record<string, unknown>[]; ledgerEntry?: string | null };
+  const inv = d.invoice;
+  if (!inv || !inv.invoice_number) return { status: 'ok', data: null };
+  return {
+    status: 'ok',
+    data: {
+      number: String(inv.invoice_number),
+      customer: String(inv.customer ?? ''),
+      location: (inv.location as string | null) ?? null,
+      date: String(inv.invoice_date ?? '').slice(0, 10),
+      due: inv.due_date ? String(inv.due_date).slice(0, 10) : null,
+      terms: (inv.terms as string | null) ?? null,
+      memo: (inv.memo as string | null) ?? null,
+      status: String(inv.status ?? ''),
+      total: num(inv.total),
+      balance: num(inv.balance),
+      source: (inv.source as string | null) ?? null,
+      ledgerEntry: d.ledgerEntry ?? null,
+      lines: (d.lines ?? []).map((l) => ({
+        description: (l.description as string | null) ?? null,
+        product: (l.product_service as string | null) ?? null,
+        klass: (l.class as string | null) ?? null,
+        qty: num(l.qty), rate: num(l.rate), amount: num(l.amount),
+      })),
+      payments: (d.payments ?? []).map((p) => ({
+        date: (p.date ?? p.payment_date) ? String(p.date ?? p.payment_date).slice(0, 10) : null,
+        amount: num(p.amount ?? p.applied ?? p.amount_applied),
+        reference: ((p.reference ?? p.ref) as string | null) ?? null,
+        entry: ((p.entryNumber ?? p.ledgerEntry ?? p.entry_number) as string | null) ?? null,
+        bank: (p.bank as string | null) ?? null,
+        reversed: Boolean(p.reversedBy),
+      })),
+    },
+  };
 }
