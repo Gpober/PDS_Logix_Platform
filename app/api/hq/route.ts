@@ -6,6 +6,7 @@ import { reconcileProduction, lateArrivals } from '@/lib/production/reconcile';
 import { fetchFormCoverage } from '@/lib/connecteam/live';
 import { iamcfoConfigured, refreshBooks } from '@/lib/integrations/iamcfo';
 import { getBooksFreshness } from '@/lib/integrations/pdsbooks';
+import { getResults, listAccounts, listPosts, zernioConfigured } from '@/lib/integrations/zernio';
 
 export const runtime = 'nodejs';
 // A books re-sync re-pulls the whole ledger window and can run for minutes. At
@@ -516,6 +517,27 @@ const handler = createMcpHandler(
             ...(c.rosterOrphans.length ? { roster_forms_connecteam_no_longer_returns: c.rosterOrphans } : {}),
             ...(c.errors.length ? { errors: c.errors } : {}),
           });
+        }),
+    );
+
+    // ---- social media -----------------------------------------------------
+    // Read only, like the rest of this connector. Posting is done by a person
+    // on the Social Media page, who sees the exact wording before it goes out.
+
+    server.registerTool(
+      'social_overview',
+      {
+        description:
+          "PDS's social media at a glance: which accounts are connected, the most recent and scheduled posts, and results (reach, engagements, engagement rate) by platform for the last N days. READ ONLY: this connector cannot post, schedule or connect accounts; that is done by a person at /crm/social. Small numbers are not a pattern; say so when a platform has only a few posts.",
+        inputSchema: z.object({ days: z.number().int().min(7).max(90).optional().describe('How far back to look for results. Default 30.') }),
+      },
+      async ({ days }) =>
+        run(async () => {
+          if (!zernioConfigured()) {
+            return JSON.stringify({ configured: false, message: 'Social media is not switched on: ZERNIO_API_KEY is not set for this site.' });
+          }
+          const [accounts, posts, results] = await Promise.all([listAccounts(), listPosts(20), getResults(days ?? 30)]);
+          return JSON.stringify({ configured: true, accounts, recent_and_scheduled_posts: posts, results });
         }),
     );
   },
