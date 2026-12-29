@@ -510,6 +510,27 @@ export async function getFinancialsTrend(
 
 // Point-in-time A/R total + past due and A/P total, plus the warehouse's latest
 // ledger date. Shared by getCompanyFinancials.
+// What the LEDGER carries for receivables and payables: the balance of the A/R
+// and A/P accounts across all posting lines. This is the figure the balance
+// sheet and the monthly packets report. The aging lists (open invoices and open
+// bills as QuickBooks tracks them) are a separate record and can drift from it,
+// for example when old bills were cleared by journal entry instead of being
+// marked paid. Where they differ, the ledger is the number to trust.
+export interface LedgerControl { receivable: number; payable: number }
+
+export async function getLedgerControl(): Promise<LedgerControl> {
+  const sum = async (accountType: string, sign: 1 | -1) => {
+    const lines = await fetchAll((lo, hi) =>
+      scoped(db().from('journal_entry_lines').select('entry_number,customer,account_type,debit,credit,posting,type'))
+        .eq('account_type', accountType)
+        .range(lo, hi),
+    );
+    return round2(filterPosting(lines).reduce((t, l) => t + sign * (num(l.debit) - num(l.credit)), 0));
+  };
+  const [receivable, payable] = await Promise.all([sum('Accounts Receivable', 1), sum('Accounts Payable', -1)]);
+  return { receivable, payable };
+}
+
 async function cashPosition(): Promise<{ receivables: { total: number; pastDue: number }; payables: { total: number }; asOf: string }> {
   const now = new Date();
   const [{ data: ar }, { data: ap }, { data: latest }] = await Promise.all([
@@ -523,10 +544,14 @@ async function cashPosition(): Promise<{ receivables: { total: number; pastDue: 
     total += b;
     if (r.due_date && new Date(r.due_date) < now) pastDue += b;
   }
-  const payTotal = ((ap ?? []) as { open_balance: number }[]).reduce((s, r) => s + num(r.open_balance), 0);
+  // Payables come from the ledger, not the open-bills list: old bills cleared by
+  // journal entry still sit in that list and would overstate what is owed.
+  void ap;
+  const control = await getLedgerControl().catch(() => null);
+  const openBills = ((ap ?? []) as { open_balance: number }[]).reduce((s, r) => s + num(r.open_balance), 0);
   return {
     receivables: { total: round2(total), pastDue: round2(pastDue) },
-    payables: { total: round2(payTotal) },
+    payables: { total: control ? control.payable : round2(openBills) },
     asOf: (latest as { date?: string } | null)?.date ?? '',
   };
 }
@@ -542,7 +567,7 @@ export interface AgingRow {
 
 // A/R aging by customer, sub-customers rolled up to their parent ("Parent:Sub" →
 // "Parent"), bucketed by days past the due date — the accounts-receivable view.
-export async function getArAging(): Promise<BooksResult<{ rows: AgingRow[]; totals: Omit<AgingRow, 'customer'>; asOf: string }>> {
+export async function getArAging(): Promise<BooksResult<{ rows: AgingRow[]; totals: Omit<AgingRow, 'customer'>; asOf: string; ledgerBalance: number | null }>> {
   if (!booksConfigured()) return { status: 'not_configured' };
   try {
     const data = await fetchAll((lo, hi) =>
@@ -581,7 +606,8 @@ export async function getArAging(): Promise<BooksResult<{ rows: AgingRow[]; tota
     );
     const { data: latest } = await scoped(db().from('ar_aging_detail').select('updated_at'))
       .order('updated_at', { ascending: false }).limit(1).maybeSingle();
-    return { status: 'ok', data: { rows, totals, asOf: (latest as { updated_at?: string } | null)?.updated_at ?? '' } };
+    const ledger = await getLedgerControl().then((c) => c.receivable).catch(() => null);
+    return { status: 'ok', data: { rows, totals, asOf: (latest as { updated_at?: string } | null)?.updated_at ?? '', ledgerBalance: ledger } };
   } catch (e) {
     return { status: 'error', message: e instanceof Error ? e.message : 'Could not read receivables.' };
   }
@@ -597,7 +623,7 @@ export interface ApAgingRow {
 }
 
 // A/P aging by vendor, bucketed by days past the due date — the payables view.
-export async function getApAging(): Promise<BooksResult<{ rows: ApAgingRow[]; totals: Omit<ApAgingRow, 'vendor'>; asOf: string }>> {
+export async function getApAging(): Promise<BooksResult<{ rows: ApAgingRow[]; totals: Omit<ApAgingRow, 'vendor'>; asOf: string; ledgerBalance: number | null; billCount: number; oldestBill: string | null; newestBill: string | null }>> {
   if (!booksConfigured()) return { status: 'not_configured' };
   try {
     const data = await fetchAll((lo, hi) =>
@@ -625,7 +651,10 @@ export async function getApAging(): Promise<BooksResult<{ rows: ApAgingRow[]; to
       (s, r) => ({ current: round2(s.current + r.current), d31_60: round2(s.d31_60 + r.d31_60), d61_90: round2(s.d61_90 + r.d61_90), d90_plus: round2(s.d90_plus + r.d90_plus), total: round2(s.total + r.total) }),
       { current: 0, d31_60: 0, d61_90: 0, d90_plus: 0, total: 0 },
     );
-    return { status: 'ok', data: { rows, totals, asOf: '' } };
+    const dated = await fetchAll((lo, hi) => scoped(db().from('ap_aging').select('date')).gt('open_balance', 0).range(lo, hi)) as unknown as { date: string | null }[];
+    const dates = dated.map((d) => d.date).filter((d): d is string => Boolean(d)).sort();
+    const ledger = await getLedgerControl().then((c) => c.payable).catch(() => null);
+    return { status: 'ok', data: { rows, totals, asOf: '', ledgerBalance: ledger, billCount: dated.length, oldestBill: dates[0] ?? null, newestBill: dates[dates.length - 1] ?? null } };
   } catch (e) {
     return { status: 'error', message: e instanceof Error ? e.message : 'Could not read payables.' };
   }

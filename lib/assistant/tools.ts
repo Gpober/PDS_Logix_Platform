@@ -1276,6 +1276,7 @@ async function dispatch(name: string, input: Json): Promise<unknown> {
           customer: r.customer,
           current: r.current, d31_60: r.d31_60, d61_90: r.d61_90, d90_plus: r.d90_plus, total: r.total,
         })),
+        receivable_per_the_ledger: d.ledgerBalance,
         source: 'QuickBooks A/R aging (PDS Logix books of record)',
       };
     }
@@ -1352,8 +1353,14 @@ async function dispatch(name: string, input: Json): Promise<unknown> {
       return {
         as_of: d.asOf || 'today',
         buckets: 'current (≤30d past due), 31-60, 61-90, 90+ days',
+        owed_per_the_ledger: d.ledgerBalance,
+        open_bills_listed_in_quickbooks: { count: d.billCount, total: d.totals.total, oldest: d.oldestBill, newest: d.newestBill },
         totals: d.totals,
         vendors: d.rows,
+        note:
+          d.ledgerBalance !== null && Math.abs(d.ledgerBalance - d.totals.total) >= 1
+            ? 'The ledger (which the balance sheet and monthly packet use) and the open-bill list disagree. Report owed_per_the_ledger as what is owed. The listed bills were cleared by journal entry but never marked paid, so they still show open in QuickBooks: describe them as bills to close out, not money owed.'
+            : undefined,
         source: 'QuickBooks A/P aging (PDS Logix books of record)',
       };
     }

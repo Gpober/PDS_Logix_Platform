@@ -10,7 +10,8 @@ export default async function ArPage() {
   if (res.status === 'not_configured') return <BooksNote />;
   if (res.status === 'error') return <Empty>Couldn’t read receivables: {res.message}</Empty>;
 
-  const { rows, totals } = res.data;
+  const { rows, totals, ledgerBalance } = res.data;
+  const differs = ledgerBalance !== null && Math.abs(ledgerBalance - totals.total) >= 1;
 
   return (
     <div className="space-y-6">
@@ -24,6 +25,18 @@ export default async function ArPage() {
         <Kpi label="61–90" value={usd(totals.d61_90)} />
         <Kpi label="90+" value={usd(totals.d90_plus)} bad={totals.d90_plus > 0} />
       </div>
+
+      {differs && ledgerBalance !== null && (
+        <div className="rounded-2xl border border-[#FBBF24]/50 bg-[#FBBF24]/10 p-5 text-center text-sm text-ink">
+          <p className="font-medium">
+            Open invoices total {usd2(totals.total)}; the books carry {usd2(ledgerBalance)} in receivables, a difference of {usd2(totals.total - ledgerBalance)}.
+          </p>
+          <p className="mx-auto mt-1 max-w-2xl text-stone">
+            The balance sheet and the monthly packet use the ledger figure. A difference usually means a payment or credit was recorded by journal entry
+            instead of against the invoice, so the invoice still shows open.
+          </p>
+        </div>
+      )}
 
       {rows.length === 0 ? <Empty>No open receivables.</Empty> : (
         <div className="overflow-x-auto rounded-2xl border border-line bg-white">
