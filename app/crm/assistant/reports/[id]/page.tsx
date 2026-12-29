@@ -46,7 +46,13 @@ export default async function ReportDetailPage({ params }: { params: Promise<{ i
       <div id="report-print-area">
         <header className="mb-6 border-b border-line pb-4">
           <div className="flex items-center justify-between text-xs uppercase tracking-[0.2em] text-stone">
-            <span className="font-medium text-tulip-dark">PDS Logix</span>
+            <span className="flex items-center gap-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/pride-crest-white.png" alt="" className="screen-only h-10 w-auto" />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/pride-logo.png" alt="Pride Dealer Services" className="print-only h-16 w-auto" />
+              <span className="font-medium text-tulip-dark">Pride Dealer Services</span>
+            </span>
             <span>Confidential</span>
           </div>
           <h1 className="mt-3 font-display text-3xl">{report.title}</h1>

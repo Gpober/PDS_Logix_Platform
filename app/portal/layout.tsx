@@ -46,6 +46,8 @@ export default async function PortalLayout({ children }: { children: React.React
       <header className="sticky top-0 z-40 border-b border-line bg-ivory/90 backdrop-blur">
         <div className="mx-auto flex max-w-3xl items-center justify-between px-4 py-3">
           <span className="flex items-center gap-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/pride-crest-white.png" alt="Pride Dealer Services" className="h-8 w-auto" />
             <span className="font-display text-lg">PDS Logix</span>
             <span className="hidden text-sm text-stone sm:inline">· {staff.name}</span>
           </span>

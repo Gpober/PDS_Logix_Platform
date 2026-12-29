@@ -6,7 +6,8 @@ import { ASSISTANT_NAME } from '@/lib/assistant/config';
 
 export const dynamic = 'force-dynamic';
 
-export default async function AssistantPage() {
+export default async function AssistantPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+  const q = ((await searchParams).q ?? '').slice(0, 500);
   const profile = await getCurrentProfile();
   const isOwner = profile?.role === 'owner' || profile?.role === 'admin';
   if (!isOwner) {
@@ -30,5 +31,5 @@ export default async function AssistantPage() {
     );
   }
 
-  return <AssistantChat userName={profile?.full_name} />;
+  return <AssistantChat userName={profile?.full_name} initialPrompt={q} />;
 }

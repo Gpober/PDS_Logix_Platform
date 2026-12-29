@@ -46,6 +46,8 @@ import {
 import {
   getAccountBreakdown,
   getArAging,
+  getApAging,
+  getBalanceSheet,
   getBooksFreshness,
   getCashFlow,
   getCashFlowStatement,
@@ -55,6 +57,11 @@ import {
   type Granularity,
 } from '@/lib/integrations/pdsbooks';
 import { buildCashForecast } from '@/lib/crm/forecast';
+import { payRoster } from '@/lib/crm/data';
+import { payPeriodContaining, payPeriodLabel, payDateLabel, shiftPayPeriod, asGroup } from '@/lib/crm/pay';
+import { computeSignals } from '@/lib/heartbeat/signals';
+import { createServerSupabase } from '@/lib/supabase/server';
+import { zernioConfigured, listAccounts, listPosts, getResults } from '@/lib/integrations/zernio';
 import { runSpecialist, SPECIALIST_KEYS } from './specialists';
 import { BUILD_REPORT_INPUT_SCHEMA, normalizeReportInput } from './reportBlocks';
 
@@ -362,6 +369,49 @@ export const ASSISTANT_TOOLS: Anthropic.Tool[] = [
     description:
       "Accounts-receivable aging by client — who owes us and how overdue. Each client's open balance is bucketed Current (≤30 days past due), 31–60, 61–90, and 90+, with totals; sub-customers roll up to the parent client. Point-in-time (today). Use for 'who owes us', 'A/R aging', 'past-due receivables', or collections reports. Past-due figures also appear as a total in financials; this breaks them out by client and age.",
     input_schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'ap_aging',
+    description:
+      "WHO WE OWE — open vendor bills from the books, bucketed by days past the due date (current / 31-60 / 61-90 / 90+), per vendor with totals. Use for 'what do we owe', 'which bills are late', 'who should we pay first', or the payables side of a cash review. For money owed TO us use ar_aging.",
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'balance_sheet',
+    description:
+      "The BALANCE SHEET from the books as of a date (default today): every asset, liability and equity account with totals, current-year net income folded into equity. Use for 'what's our balance sheet', 'what do we own and owe', 'how much debt', or working-capital questions. Pass as_of (YYYY-MM-DD) for a month-end.",
+    input_schema: {
+      type: 'object',
+      properties: { as_of: { type: 'string', description: 'As-of date YYYY-MM-DD (optional; default today).' } },
+    },
+  },
+  {
+    name: 'payroll',
+    description:
+      "PAYROLL for one bi-weekly pay period: every active worker's hours, units, pay rates and what they earned (hourly + per-unit + salary), with the period total and payday. Crews are paid in two groups, A and B, one week apart. Use for 'what is payroll this period', 'how much does Friday's payroll cost', 'what did <person> earn', or 'who is our most expensive tech'. Pick the period with which: 'current' (still accruing), 'previous' (the last finished one, default), or pass a date inside the period you want. Omit group to get both groups' periods.",
+    input_schema: {
+      type: 'object',
+      properties: {
+        group: { type: 'string', enum: ['A', 'B'], description: 'Pay group (optional; omit for both).' },
+        which: { type: 'string', enum: ['current', 'previous'], description: "Which period (default 'previous')." },
+        date: { type: 'string', description: 'Any date YYYY-MM-DD inside the period wanted (overrides which).' },
+      },
+    },
+  },
+  {
+    name: 'attention_check',
+    description:
+      "WHAT NEEDS ATTENTION RIGHT NOW — runs the same threshold checks as the morning Heartbeat, live: finished work never invoiced, receivables gone late, leads sitting untouched, and similar. Returns each signal as one plain line with the rows behind it. Use for 'what should I worry about', 'what's slipping', 'anything I'm missing', or to open a daily briefing. An empty list means nothing crossed a threshold — say that plainly.",
+    input_schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'social_media',
+    description:
+      "The company's SOCIAL MEDIA: which accounts are connected, the most recent and upcoming posts with their status, and results for the last N days (posts published, impressions, reach, likes, comments, shares, clicks) with the best post. Use for 'how are our posts doing', 'what's scheduled', 'which accounts are connected'. Read-only: to publish or schedule, send them to Marketing > Social Media (/crm/social), where a person reviews the post before it goes out.",
+    input_schema: {
+      type: 'object',
+      properties: { days: { type: 'number', description: 'Results window in days (default 30, max 90).' } },
+    },
   },
   {
     name: 'cash_flow',
@@ -736,6 +786,11 @@ export const TOOL_LABELS: Record<string, string> = {
   pnl_by_account: 'Itemizing the P&L by account',
   financials_trend: 'Trending the P&L over time',
   ar_aging: 'Aging receivables',
+  ap_aging: 'Aging payables',
+  balance_sheet: 'Reading the balance sheet',
+  payroll: 'Adding up payroll',
+  attention_check: 'Checking what needs attention',
+  social_media: 'Reading social media',
   cash_flow: 'Building the cash-flow statement',
   cash_calendar: 'Reading the cash calendar',
   cash_forecast: 'Forecasting cash',
@@ -1192,6 +1247,97 @@ async function dispatch(name: string, input: Json): Promise<unknown> {
         top_receivables: f.weeks.flatMap((w) => w.items.filter((i) => i.kind === 'ar')).sort((a, b) => b.amount - a.amount).slice(0, 8).map((i) => ({ customer: i.label, amount: i.amount, due: i.date })),
         note: "Starts from last Friday's EOD cash (Plaid live when connected, locked weekly, rolling to the new Friday on Saturday). Payroll 'accruing' grows with clock-ins/production; 'projected' uses last period's run rate. A negative ending balance = a cash gap that week.",
         source: 'PDS Logix — bank (Plaid) + QuickBooks books + live payroll',
+      };
+    }
+
+    case 'ap_aging': {
+      const res = await getApAging();
+      if (res.status === 'not_configured') return BOOKS_NOT_CONFIGURED;
+      if (res.status === 'error') return { error: res.message };
+      const d = res.data;
+      return {
+        as_of: d.asOf || 'today',
+        buckets: 'current (≤30d past due), 31-60, 61-90, 90+ days',
+        totals: d.totals,
+        vendors: d.rows,
+        source: 'QuickBooks A/P aging (PDS Logix books of record)',
+      };
+    }
+
+    case 'balance_sheet': {
+      const res = await getBalanceSheet(dateArg(input.as_of));
+      if (res.status === 'not_configured') return BOOKS_NOT_CONFIGURED;
+      if (res.status === 'error') return { error: res.message };
+      const d = res.data;
+      return {
+        as_of: d.asOf,
+        total_assets: d.totalAssets,
+        total_liabilities: d.totalLiabilities,
+        total_equity: d.totalEquity,
+        net_income_in_equity: d.netIncome,
+        assets: d.assets,
+        liabilities: d.liabilities,
+        equity: d.equity,
+        note: 'Total equity includes current-year net income, so assets = liabilities + equity.',
+        source: 'QuickBooks balance sheet (PDS Logix books of record)',
+      };
+    }
+
+    case 'payroll': {
+      const today = new Date().toISOString().slice(0, 10);
+      const groups = input.group === 'A' || input.group === 'B' ? [asGroup(input.group)] : (['A', 'B'] as const).map(asGroup);
+      const on = dateArg(input.date);
+      const out = [];
+      for (const g of groups) {
+        let period = payPeriodContaining(on ?? today, g);
+        if (!on && input.which !== 'current') period = shiftPayPeriod(period, -1);
+        const rows = (await payRoster(period.start, period.end, g)).filter((r) => r.total > 0 || r.hours > 0 || r.units > 0);
+        const sum = (k: 'hours' | 'units' | 'hourlyPay' | 'unitPay' | 'salaryPay' | 'total') =>
+          Math.round(rows.reduce((s, r) => s + r[k], 0) * 100) / 100;
+        out.push({
+          group: g,
+          period: payPeriodLabel(period),
+          from: period.start,
+          to: period.end,
+          payday: payDateLabel(period),
+          still_accruing: period.end >= today,
+          totals: { workers: rows.length, hours: sum('hours'), units: sum('units'), hourly_pay: sum('hourlyPay'), unit_pay: sum('unitPay'), salary_pay: sum('salaryPay'), total_pay: sum('total') },
+          workers: rows
+            .sort((a, b) => b.total - a.total)
+            .map((r) => ({ name: r.name, title: r.title, hours: r.hours, units: r.units, hourly_rate: r.hourly_rate, unit_rate: r.unit_rate, salary_per_check: r.salary_per_check, pay: r.total })),
+        });
+      }
+      return {
+        periods: out,
+        note: 'Gross pay computed from clock-ins, logged units and the rates on each team member. It is a preview, not the payroll run itself: taxes, reimbursements and one-off adjustments are not in it.',
+        source: 'PDS Logix time clock + production log',
+      };
+    }
+
+    case 'attention_check': {
+      const sb = await createServerSupabase();
+      const signals = await computeSignals(sb);
+      return {
+        checked_at: new Date().toISOString(),
+        count: signals.length,
+        signals: signals.map((s) => ({ kind: s.kind, line: s.line, value: s.value, unit: s.unit, detail: s.detail.slice(0, 12) })),
+        note: signals.length ? undefined : 'Nothing crossed a threshold.',
+      };
+    }
+
+    case 'social_media': {
+      if (!zernioConfigured()) {
+        return { configured: false, message: 'Social media isn’t connected yet — the posting key is missing. Open Marketing > Social Media for setup.' };
+      }
+      const days = clamp(input.days, 30, 90);
+      const [accounts, posts, results] = await Promise.all([listAccounts(), listPosts(15), getResults(days)]);
+      return {
+        accounts: accounts.map((a) => ({ platform: a.platform, username: a.username, active: a.active })),
+        recent_posts: posts,
+        results_window_days: days,
+        results,
+        manage_at: '/crm/social',
+        note: accounts.length ? undefined : 'No accounts are connected yet. Connect them at /crm/social.',
       };
     }
 

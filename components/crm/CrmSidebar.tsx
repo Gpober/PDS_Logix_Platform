@@ -13,12 +13,16 @@ export function CrmSidebar({ menuExtras }: { menuExtras?: React.ReactNode }) {
     <Link
       href="/crm"
       onClick={() => setOpen(false)}
-      className="flex items-center gap-2 px-2 font-display text-xl"
+      className="flex items-center gap-3 px-2"
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/pds-crest.svg" alt="" className="h-7 w-7 shrink-0" />
-      PDS Logix<span className="text-tulip">.</span>{' '}
-      <span className="font-sans text-sm text-stone">CRM</span>
+      <img src="/pride-crest-white.png" alt="Pride Dealer Services" className="h-11 w-auto shrink-0" />
+      <span className="leading-tight">
+        <span className="block whitespace-nowrap font-display text-xl">
+          PDS Logix<span className="text-tulip">.</span>
+        </span>
+        <span className="block whitespace-nowrap text-[11px] text-stone">Pride Dealer Services</span>
+      </span>
     </Link>
   );
 
