@@ -6,7 +6,7 @@ import { createServerSupabase } from '@/lib/supabase/server';
 import { CrmHeader, Empty } from '@/components/crm/ui';
 import { CashSheetSync } from '@/components/crm/CashSheetSync';
 import { detailHref } from '@/lib/crm/finLinks';
-import { fetchPlan, fridayOf, PLAN_SHEET_URL } from '@/lib/crm/excelPlan';
+import { fetchPlan, fridayOf, withSheetOuts, PLAN_SHEET_URL } from '@/lib/crm/excelPlan';
 import { ExcelPlanPush } from '@/components/crm/ExcelPlanPush';
 
 export const dynamic = 'force-dynamic';
@@ -24,12 +24,14 @@ export default async function CashflowPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const weeks = sp.weeks === '13' ? 13 : sp.weeks === '26' ? 26 : 8;
   const supabase = await createServerSupabase();
-  const [f, adjustments, settingsRes, plan] = await Promise.all([
+  const [f0, adjustments, settingsRes, plan] = await Promise.all([
     buildCashForecast({ weeks }),
     listForecastAdjustments(),
     supabase.from('forecast_settings').select('google_sheet_url, sheet_synced_at').eq('id', 'singleton').maybeSingle(),
     fetchPlan(),
   ]);
+  // Money out follows the owner's sheet: its non-payroll lines are added to the platform's own.
+  const f = plan.ok ? withSheetOuts(f0, plan.weeks) : f0;
   const planByFriday = new Map((plan.ok ? plan.weeks : []).map((w) => [fridayOf(w.sunday), w]));
   const settings = (settingsRes.data as { google_sheet_url: string | null; sheet_synced_at: string | null } | null) ?? null;
 
@@ -288,7 +290,7 @@ export default async function CashflowPage({ searchParams }: { searchParams: Pro
                 })}
               </tbody>
             </table>
-            <p className="mt-2 text-[11px] text-stone">Sheet weeks end Sunday and are matched to the platform’s Friday week. The sheet is your plan; the platform rolls forward from the real cash balance and open invoices, so cash will differ.</p>
+            <p className="mt-2 text-[11px] text-stone">Sheet weeks end Sunday and are matched to the platform’s Friday week. Platform money out includes your sheet’s non-payroll lines (owner draws, overhead, travel); payroll and invoices come from the books. The platform rolls forward from the real cash balance and open invoices, so cash will differ.</p>
           </div>
         ) : (
           <p className="mt-2 text-sm text-stone">{plan.reason}</p>
