@@ -6,12 +6,26 @@ import { BooksNote, Kpi, usd, usd2 } from '@/components/crm/FinReport';
 
 export const dynamic = 'force-dynamic';
 
-export default async function ArPage() {
+type Bucket = 'current' | '31-60' | '61-90' | '90plus';
+const BUCKETS: Record<Bucket, { label: string; test: (days: number) => boolean }> = {
+  current: { label: 'Current (30 days or less)', test: (d) => d <= 30 },
+  '31-60': { label: '31–60 days late', test: (d) => d > 30 && d <= 60 },
+  '61-90': { label: '61–90 days late', test: (d) => d > 60 && d <= 90 },
+  '90plus': { label: 'More than 90 days late', test: (d) => d > 90 },
+};
+const bucketHref = (bucket: Bucket, customer?: string) => `/crm/financials/ar?bucket=${bucket}${customer ? `&customer=${encodeURIComponent(customer)}` : ''}`;
+
+export default async function ArPage({ searchParams }: { searchParams: Promise<{ bucket?: string; customer?: string }> }) {
+  const sp = await searchParams;
+  const bucket = (sp.bucket && sp.bucket in BUCKETS ? sp.bucket : undefined) as Bucket | undefined;
+  const customerFilter = (sp.customer ?? '').slice(0, 120) || undefined;
   const res = await getArAging();
   if (res.status === 'not_configured') return <BooksNote />;
   if (res.status === 'error') return <Empty>Couldn’t read receivables: {res.message}</Empty>;
 
   const { rows, totals, ledgerBalance, invoices } = res.data;
+  const shown = invoices.filter((i) => (!bucket || BUCKETS[bucket].test(i.daysPastDue)) && (!customerFilter || (i.customer.split(':')[0] || '').trim() === customerFilter));
+  const filtered = Boolean(bucket || customerFilter);
   const fd = (d: string | null) => (d ? new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '');
   const differs = ledgerBalance !== null && Math.abs(ledgerBalance - totals.total) >= 1;
 
@@ -22,10 +36,10 @@ export default async function ArPage() {
       <div className="flex justify-center"><ExportButton raw fileName="PDS open invoices" sheet="Open invoices" rows={invoices.map((i) => ({ Invoice: i.number, Customer: i.customer, Location: i.location ?? '', Dated: i.date, Due: i.due ?? '', 'Days late': i.daysPastDue, Total: i.total, Balance: i.balance }))} /></div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         <Kpi label="Total open" value={usd(totals.total)} href={`/crm/financials/account?account=${encodeURIComponent('Accounts Receivable (A/R)')}&back=balance-sheet`} sub="See the entries" />
-        <Kpi label="Current" value={usd(totals.current)} />
-        <Kpi label="31–60" value={usd(totals.d31_60)} />
-        <Kpi label="61–90" value={usd(totals.d61_90)} />
-        <Kpi label="90+" value={usd(totals.d90_plus)} bad={totals.d90_plus > 0} />
+        <Kpi label="Current" value={usd(totals.current)} href={bucketHref('current')} sub="See the invoices" />
+        <Kpi label="31–60" value={usd(totals.d31_60)} href={bucketHref('31-60')} sub="See the invoices" />
+        <Kpi label="61–90" value={usd(totals.d61_90)} href={bucketHref('61-90')} sub="See the invoices" />
+        <Kpi label="90+" value={usd(totals.d90_plus)} bad={totals.d90_plus > 0} href={bucketHref('90plus')} sub="See the invoices" />
       </div>
 
       {differs && ledgerBalance !== null && (
@@ -43,12 +57,12 @@ export default async function ArPage() {
             <tbody>
               {rows.map((r) => (
                 <tr key={r.customer} className="border-t border-line hover:bg-blush/30">
-                  <td className="px-4 py-2.5 text-ink">{r.customer}</td>
-                  <td className="px-4 py-2.5 tabular-nums text-stone">{r.current ? usd2(r.current) : '—'}</td>
-                  <td className="px-4 py-2.5 tabular-nums text-stone">{r.d31_60 ? usd2(r.d31_60) : '—'}</td>
-                  <td className="px-4 py-2.5 tabular-nums text-stone">{r.d61_90 ? usd2(r.d61_90) : '—'}</td>
-                  <td className={'px-4 py-2.5 tabular-nums ' + (r.d90_plus ? 'text-[#B91C1C]' : 'text-stone')}>{r.d90_plus ? usd2(r.d90_plus) : '—'}</td>
-                  <td className="px-4 py-2.5 font-medium tabular-nums text-ink">{usd2(r.total)}</td>
+                  <td className="px-4 py-2.5 text-ink"><Link href={`/crm/financials/ar?customer=${encodeURIComponent(r.customer)}`} className="hover:text-tulip hover:underline">{r.customer}</Link></td>
+                  <td className="px-4 py-2.5 tabular-nums text-stone">{r.current ? <Link href={bucketHref('current', r.customer)} className="underline decoration-dotted underline-offset-4 hover:text-tulip">{usd2(r.current)}</Link> : '—'}</td>
+                  <td className="px-4 py-2.5 tabular-nums text-stone">{r.d31_60 ? <Link href={bucketHref('31-60', r.customer)} className="underline decoration-dotted underline-offset-4 hover:text-tulip">{usd2(r.d31_60)}</Link> : '—'}</td>
+                  <td className="px-4 py-2.5 tabular-nums text-stone">{r.d61_90 ? <Link href={bucketHref('61-90', r.customer)} className="underline decoration-dotted underline-offset-4 hover:text-tulip">{usd2(r.d61_90)}</Link> : '—'}</td>
+                  <td className={'px-4 py-2.5 tabular-nums ' + (r.d90_plus ? 'text-[#B91C1C]' : 'text-stone')}>{r.d90_plus ? <Link href={bucketHref('90plus', r.customer)} className="underline decoration-dotted underline-offset-4">{usd2(r.d90_plus)}</Link> : '—'}</td>
+                  <td className="px-4 py-2.5 font-medium tabular-nums text-ink"><Link href={`/crm/financials/ar?customer=${encodeURIComponent(r.customer)}`} className="underline decoration-dotted underline-offset-4 hover:text-tulip">{usd2(r.total)}</Link></td>
                 </tr>
               ))}
               <tr className="border-t-2 border-line bg-blush/20 font-medium">
@@ -65,8 +79,14 @@ export default async function ArPage() {
       )}
 
       {invoices.length > 0 && (
-        <div>
-          <h3 className="mb-3 text-center font-display text-lg">Open invoices</h3>
+        <div id="invoices" className="scroll-mt-4">
+          <h3 className="mb-1 text-center font-display text-lg">Open invoices</h3>
+          {filtered ? (
+            <p className="mb-3 text-center text-xs text-stone">
+              Showing {shown.length} of {invoices.length}{bucket ? ` · ${BUCKETS[bucket].label}` : ''}{customerFilter ? ` · ${customerFilter}` : ''} ·{' '}
+              <Link href="/crm/financials/ar" className="text-tulip hover:underline">show all</Link>
+            </p>
+          ) : <div className="mb-3" />}
           <div className="overflow-x-auto rounded-2xl border border-line bg-white">
             <table className="w-full text-sm">
               <thead className="border-b border-line text-xs text-stone">
@@ -80,7 +100,7 @@ export default async function ArPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {invoices.map((i) => (
+                {shown.map((i) => (
                   <tr key={i.number} className="hover:bg-blush/30">
                     <td className="px-4 py-2.5 text-center"><Link href={`/crm/financials/invoice?n=${encodeURIComponent(i.number)}`} className="text-tulip hover:underline">{i.number}</Link></td>
                     <td className="px-4 py-2.5 text-ink">

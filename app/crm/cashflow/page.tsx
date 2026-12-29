@@ -5,6 +5,7 @@ import { addForecastAdjustment, deleteForecastAdjustment, setAnchorOverride } fr
 import { createServerSupabase } from '@/lib/supabase/server';
 import { CrmHeader, Empty } from '@/components/crm/ui';
 import { CashSheetSync } from '@/components/crm/CashSheetSync';
+import { detailHref } from '@/lib/crm/finLinks';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,11 +47,22 @@ export default async function CashflowPage({ searchParams }: { searchParams: Pro
         Starting from last Friday’s cash ({sourceLabel}), rolled forward with real invoices in and payroll out.
       </p>
 
+      {f.cashThrough && (
+        <p className="-mt-3 text-center text-xs text-stone">
+          Bank activity is posted to the books through {fdate(f.cashThrough)}. Anything after that isn’t in the cash balance yet — type last Friday’s real bank balance below to correct it.
+        </p>
+      )}
+      {f.notes.map((n, i) => (
+        <p key={i} className="rounded-2xl border border-[#FBBF24]/50 bg-[#FBBF24]/10 p-3 text-center text-xs text-ink">{n}</p>
+      ))}
+
       {/* Anchor + horizon */}
       <div className="flex flex-col items-center gap-3 sm:flex-row sm:justify-between">
         <div className="rounded-2xl border border-line bg-white px-5 py-4 text-center sm:text-left">
           <p className="text-xs uppercase tracking-wider text-stone">Cash on hand · Fri {fdate(f.anchor.date)}</p>
-          <p className="font-display text-3xl tabular-nums text-ink">{usd2(f.anchor.balance)}</p>
+          {f.anchor.source === 'books'
+            ? <Link href={detailHref({ types: ['Bank'], title: `Cash in the bank accounts as of ${f.anchor.date}`, norm: 'debit', to: f.anchor.date, back: 'forecast' })} title="See the entries behind this number" className="font-display text-3xl tabular-nums text-ink underline decoration-dotted underline-offset-4 hover:text-tulip">{usd2(f.anchor.balance)}</Link>
+            : <p className="font-display text-3xl tabular-nums text-ink">{usd2(f.anchor.balance)}</p>}
           <p className="text-[11px] text-stone">
             {f.anchor.needsEntry ? 'Type last Friday’s balance below to start' : f.anchor.source === 'manual' ? 'entered manually' : `from ${sourceLabel}`}
           </p>
@@ -79,10 +91,10 @@ export default async function CashflowPage({ searchParams }: { searchParams: Pro
 
       {/* KPIs */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Kpi label="Projected low" value={usd(f.lowPoint.balance)} sub={`wk of ${fdate(f.lowPoint.weekEnd)}`} bad={lowNegative} />
-        <Kpi label={`In · ${weeks}w`} value={usd(f.totalIn)} />
-        <Kpi label={`Out · ${weeks}w`} value={usd(f.totalOut)} />
-        <Kpi label={`End · ${fdate(f.weeks[f.weeks.length - 1].weekEnd)}`} value={usd(f.weeks[f.weeks.length - 1].endingBalance)} bad={f.weeks[f.weeks.length - 1].endingBalance < 0} />
+        <Kpi label="Projected low" value={usd(f.lowPoint.balance)} sub={`wk of ${fdate(f.lowPoint.weekEnd)}`} bad={lowNegative} href="#weeks" />
+        <Kpi label={`In · ${weeks}w`} value={usd(f.totalIn)} href="#weeks" />
+        <Kpi label={`Out · ${weeks}w`} value={usd(f.totalOut)} href="#weeks" />
+        <Kpi label={`End · ${fdate(f.weeks[f.weeks.length - 1].weekEnd)}`} value={usd(f.weeks[f.weeks.length - 1].endingBalance)} bad={f.weeks[f.weeks.length - 1].endingBalance < 0} href="#weeks" />
       </div>
 
       {lowNegative && (
@@ -109,7 +121,7 @@ export default async function CashflowPage({ searchParams }: { searchParams: Pro
       </div>
 
       {/* Week table */}
-      <div className="overflow-x-auto rounded-2xl border border-line bg-white">
+      <div id="weeks" className="scroll-mt-4 overflow-x-auto rounded-2xl border border-line bg-white">
         <table className="w-full text-sm">
           <thead className="border-b border-line text-left text-xs uppercase tracking-wider text-stone">
             <tr><th className="px-4 py-3 font-medium">Week ending</th><th className="px-4 py-3 font-medium">In</th><th className="px-4 py-3 font-medium">Out</th><th className="px-4 py-3 font-medium">(payroll)</th><th className="px-4 py-3 font-medium">Net</th><th className="px-4 py-3 font-medium">Ending</th></tr>
@@ -127,6 +139,36 @@ export default async function CashflowPage({ searchParams }: { searchParams: Pro
             ))}
           </tbody>
         </table>
+      </div>
+
+      {/* What is in each week: every item behind the In and Out numbers */}
+      <div className="rounded-2xl border border-line bg-white p-5">
+        <p className="mb-3 text-xs uppercase tracking-wider text-stone">What’s in each week</p>
+        <div className="space-y-2">
+          {f.weeks.map((w) => (
+            <details key={w.index} className="rounded-xl border border-line px-3 py-2 text-sm" open={w.items.length > 0 && w.index === 1}>
+              <summary className="flex cursor-pointer items-center justify-between gap-3 text-ink">
+                <span>Week ending {fdate(w.weekEnd)}</span>
+                <span className="tabular-nums text-stone">in {usd(w.inflow)} · out {usd(w.outflow)}</span>
+              </summary>
+              {w.items.length === 0 ? <p className="mt-2 text-stone">Nothing is due this week.</p> : (
+                <ul className="mt-2 space-y-1.5">
+                  {w.items.map((it, k) => (
+                    <li key={k} className="flex items-center justify-between gap-3">
+                      <span className="min-w-0 truncate text-ink">
+                        {it.kind === 'ar' && it.ref
+                          ? <Link href={`/crm/financials/invoice?n=${encodeURIComponent(it.ref)}`} className="text-tulip hover:underline">{it.label} · invoice {it.ref}</Link>
+                          : it.label}
+                        <span className="text-stone"> · {it.kind === 'ar' ? 'money in' : it.kind === 'adjust' ? (it.basis === 'in' ? 'adjustment in' : 'adjustment out') : it.kind === 'payroll' ? 'payroll' : 'bills'}{it.date ? ` · due ${fdate(it.date)}` : ''}</span>
+                      </span>
+                      <span className={'shrink-0 tabular-nums ' + (it.kind === 'ar' || (it.kind === 'adjust' && it.basis === 'in') ? 'text-[#3E9B4F]' : 'text-stone')}>{usd2(it.amount)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </details>
+          ))}
+        </div>
       </div>
 
       {/* Drivers */}
@@ -222,12 +264,14 @@ export default async function CashflowPage({ searchParams }: { searchParams: Pro
   );
 }
 
-function Kpi({ label, value, sub, bad }: { label: string; value: string; sub?: string; bad?: boolean }) {
-  return (
-    <div className="rounded-2xl border border-line bg-white p-4 text-center">
+function Kpi({ label, value, sub, bad, href }: { label: string; value: string; sub?: string; bad?: boolean; href?: string }) {
+  const body = (
+    <>
       <p className="text-[11px] uppercase tracking-wider text-stone">{label}</p>
       <p className={'mt-1 font-display text-2xl tabular-nums ' + (bad ? 'text-[#B91C1C]' : 'text-ink')}>{value}</p>
       {sub && <p className="text-[11px] text-stone">{sub}</p>}
-    </div>
+    </>
   );
+  const box = 'block rounded-2xl border border-line bg-white p-4 text-center';
+  return href ? <Link href={href} className={box + ' transition-colors hover:border-tulip/60'}>{body}</Link> : <div className={box}>{body}</div>;
 }
