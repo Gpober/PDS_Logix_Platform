@@ -1,4 +1,5 @@
 import { getAccountBreakdown } from '@/lib/integrations/pdsbooks';
+import { ExportButton } from '@/components/crm/ExportButton';
 import { resolveFinPeriod } from '@/lib/crm/finPeriod';
 import { Empty } from '@/components/crm/ui';
 import { AccountSection, BooksNote, Kpi, PeriodChips, StatRow, usd, usd2, pct } from '@/components/crm/FinReport';
@@ -18,6 +19,16 @@ export default async function PnLPage({ searchParams }: { searchParams: Promise<
     <div className="space-y-6">
       <PeriodChips basePath="/crm/financials/pnl" current={key} />
 
+      <div className="flex justify-center"><ExportButton raw fileName={`PDS profit and loss ${label}`} sheet="Profit and loss" rows={[
+          ...d.income.map((l) => ({ Section: 'Income', Account: l.account, Amount: l.amount })),
+          ...d.costOfGoodsSold.map((l) => ({ Section: 'Cost of goods sold', Account: l.account, Amount: l.amount })),
+          ...d.expenses.map((l) => ({ Section: 'Operating expenses', Account: l.account, Amount: l.amount })),
+          ...d.otherIncome.map((l) => ({ Section: 'Other income', Account: l.account, Amount: l.amount })),
+          ...d.otherExpense.map((l) => ({ Section: 'Other expense', Account: l.account, Amount: l.amount })),
+          { Section: 'Summary', Account: 'Revenue', Amount: s.revenue },
+          { Section: 'Summary', Account: 'Gross profit', Amount: s.grossProfit },
+          { Section: 'Summary', Account: 'Net income', Amount: s.netIncome },
+        ]} /></div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Kpi label="Revenue" value={usd(s.revenue)} />
         <Kpi label="Gross profit" value={usd(s.grossProfit)} sub={pct(s.grossMargin)} />

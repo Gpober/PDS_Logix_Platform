@@ -1,4 +1,5 @@
 import { getApAging } from '@/lib/integrations/pdsbooks';
+import { ExportButton } from '@/components/crm/ExportButton';
 import { Empty } from '@/components/crm/ui';
 import { BooksNote, Kpi, usd, usd2 } from '@/components/crm/FinReport';
 
@@ -15,6 +16,7 @@ export default async function ApPage() {
     <div className="space-y-6">
       <p className="text-center text-sm text-stone">Accounts payable — what we owe, by age (as of today)</p>
 
+      <div className="flex justify-center"><ExportButton raw fileName="PDS payables aging" sheet="Payables" rows={rows.map((r) => ({ Vendor: r.vendor, Current: r.current, '31-60': r.d31_60, '61-90': r.d61_90, '90+': r.d90_plus, Total: r.total }))} /></div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         <Kpi label="Total owed" value={usd(totals.total)} />
         <Kpi label="Current" value={usd(totals.current)} />

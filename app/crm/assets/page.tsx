@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ExportButton } from '@/components/crm/ExportButton';
 import { listAssets } from '@/lib/crm/data';
 import { assetLabel } from '@/lib/crm/types';
 import { CrmHeader, Table, Th, Td, Empty } from '@/components/crm/ui';
@@ -9,7 +10,7 @@ export default async function AssetsPage() {
   const assets = await listAssets();
   return (
     <div className="mx-auto max-w-5xl">
-      <CrmHeader title="Assets" newHref="/crm/assets/new" newLabel="New asset" />
+      <CrmHeader title="Assets" newHref="/crm/assets/new" newLabel="New asset" extra={<ExportButton rows={assets as unknown as Record<string, unknown>[]} fileName="PDS assets" />} />
       {assets.length === 0 ? (
         <Empty>No assets yet.</Empty>
       ) : (

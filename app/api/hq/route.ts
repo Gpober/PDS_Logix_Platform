@@ -9,6 +9,9 @@ import { getBooksFreshness } from '@/lib/integrations/pdsbooks';
 import { PLATFORM_IDS, cancelPost, createPost, getResults, listAccounts, listPosts, zernioConfigured } from '@/lib/integrations/zernio';
 import { ACTION_TOOLS, ASSISTANT_TOOLS, runAssistantTool } from '@/lib/assistant/tools';
 import { runAsService } from '@/lib/supabase/server';
+import { executeAction } from '@/lib/assistant/executeAction';
+import { connectorKeyValid } from '@/lib/crm/connectors';
+import { STAGES, STAGE_LABELS } from '@/lib/crm/recruitingStages';
 
 export const runtime = 'nodejs';
 // A books re-sync re-pulls the whole ledger window and can run for minutes. At
@@ -21,8 +24,9 @@ export const maxDuration = 300;
  * exposing a read-only view of the operations CRM, plus every lookup Zordon
  * has (zordon_functions / zordon_call). Zordon in the app remains the writer.
  *
- * Auth: the connector URL carries `?key=<MCP_CONNECTOR_SECRET>`, checked on
- * every request. claude.ai custom connectors cannot send custom headers
+ * Auth: the connector URL carries `?key=…`, checked on every request: either
+ * a link made on the Settings page (revocable, stored hashed) or the site-wide
+ * MCP_CONNECTOR_SECRET. claude.ai custom connectors cannot send custom headers
  * without OAuth, so the long random token in the URL is the credential —
  * treat the full URL as a secret. Unset secret = 403 for everyone.
  */
@@ -626,7 +630,7 @@ const handler = createMcpHandler(
       'zordon_functions',
       {
         description:
-          "Lists every function Zordon (the assistant inside the PDS admin site) has, with its description and inputs: clients, contacts, staff, assets, jobs, leads, production units, car-count reconciliation, the books (P&L, by client, by account, trend, receivables, payables, balance sheet, cash flow, cash forecast), payroll by pay period, the live attention check, social media, drafts, memory, reports and the specialist team. Call this first, then run one with zordon_call. Functions marked runs_here=false change records and only run inside the app, where a person confirms them.",
+          "Lists every function Zordon (the assistant inside the PDS admin site) has, with its description and inputs: clients, contacts, staff, assets, jobs, leads, production units, car-count reconciliation, the books (P&L, by client, by account, trend, receivables, payables, balance sheet, cash flow, cash forecast), payroll by pay period, the live attention check, social media, drafts, memory, reports and the specialist team. Call this first, then run one with zordon_call. Functions marked runs_here=false change records: run those with zordon_action, which previews first and acts only on a confirmed second call.",
         inputSchema: z.object({ search: z.string().optional().describe('Only functions whose name or description contains this text.') }),
       },
       async ({ search }) =>
@@ -648,7 +652,7 @@ const handler = createMcpHandler(
       'zordon_call',
       {
         description:
-          "Runs one of Zordon's functions by name with its arguments and returns the result. Get names and inputs from zordon_functions. Every figure comes from live PDS data (the operations database, Connecteam, and the QuickBooks ledger). Functions that change a record are refused here: ask the person to do that step in the app with Zordon, where it waits for their Confirm.",
+          "Runs one of Zordon's functions by name with its arguments and returns the result. Get names and inputs from zordon_functions. Every figure comes from live PDS data (the operations database, Connecteam, and the QuickBooks ledger). Functions that change a record are refused here: use zordon_action for those.",
         inputSchema: z.object({
           name: z.string().describe('Function name, exactly as zordon_functions lists it.'),
           arguments: z.record(z.string(), z.unknown()).optional().describe('The function\'s inputs. Omit for functions that take none.'),
@@ -662,27 +666,133 @@ const handler = createMcpHandler(
           if (ACTION_TOOLS.includes(name)) {
             return JSON.stringify({
               refused: true,
-              message: `"${name}" changes a record. It runs only inside the PDS admin site, where Zordon shows the change and a person presses Confirm. Open /crm/assistant and ask Zordon there.`,
+              message: `"${name}" changes a record, so it does not run through zordon_call. Use zordon_action: call it once to preview, show the person exactly what will change, and call it again with confirmed: true only after they say yes.`,
             });
           }
           db(); // fail with a clear message if the connector has no database key
           return runAsService(() => runAssistantTool(name, args ?? {}));
         }),
     );
+
+    // ---- changes, with a preview first --------------------------------------
+    // The same actions Zordon proposes in the app (create a client, contact,
+    // asset or job; update or invoice a job; create an invoice or a bill; fix
+    // or delete invoices; import contacts, team or hours; re-sync the books;
+    // schedule or cancel a social post). In the app a person presses Confirm.
+    // Here the confirmation is the second call.
+    const FILE_ONLY = ['import_car_count']; // needs a file attached in the app
+
+    server.registerTool(
+      'zordon_action',
+      {
+        description:
+          "Carry out one of Zordon's record-changing actions: create_client, create_contact, create_asset, create_job, update_job, invoice_job, create_invoice, create_bill, update_invoice, delete_invoices, import_contacts, import_staff, import_time, resync_books, schedule_social_post, cancel_social_post. Get each one's inputs from zordon_functions. TWO STEPS, every time: call WITHOUT confirmed to get a preview (nothing changes); show the person exactly what will be created, changed, posted or deleted, including names, amounts and dates; then call again with the same inputs and confirmed: true only after their clear yes. Never set confirmed: true on your own, and never reuse a yes for a different action. Invoices and bills are saved in QuickBooks; deleting invoices is permanent; a social post is public once out.",
+        inputSchema: z.object({
+          name: z.string().describe('Action name from the list above.'),
+          arguments: z.record(z.string(), z.unknown()).optional().describe("The action's inputs, as zordon_functions describes them."),
+          confirmed: z.boolean().optional().describe('Set true only after the person has seen the preview and said yes to this exact action.'),
+        }),
+      },
+      async ({ name, arguments: args, confirmed }) =>
+        run(async () => {
+          if (!ACTION_TOOLS.includes(name)) {
+            return JSON.stringify({ error: `"${name}" is not an action. Lookups go through zordon_call; call zordon_functions for the list.` });
+          }
+          if (FILE_ONLY.includes(name)) {
+            return JSON.stringify({ refused: true, message: `"${name}" needs the file attached to Zordon inside the PDS admin site (/crm/assistant or /crm/recon). It cannot run from the connector.` });
+          }
+          const input = (args ?? {}) as Record<string, unknown>;
+          for (const [tool, field] of [['import_contacts', 'contacts'], ['import_staff', 'staff'], ['import_time', 'entries']] as const) {
+            if (name === tool && !(Array.isArray(input[field]) && (input[field] as unknown[]).length > 0)) {
+              return JSON.stringify({ error: `${tool} needs the rows passed in \`${field}\`. A file attached in the app is not visible from the connector.` });
+            }
+          }
+          if (confirmed !== true) {
+            return JSON.stringify({
+              preview: true,
+              nothing_changed: true,
+              action: name,
+              would_use: input,
+              next: 'Show the person exactly what this will do, with the names, amounts and dates above. If they say yes, call again with the same inputs and confirmed: true.',
+            });
+          }
+          db();
+          const res = await runAsService(() => executeAction(name, input));
+          return JSON.stringify(await res.json());
+        }),
+    );
+
+    // ---- recruiting ---------------------------------------------------------
+    // Internal tracking only: a stage and notes on a candidate. Nothing here
+    // contacts anyone.
+
+    server.registerTool(
+      'recruiting_update',
+      {
+        description:
+          "Update the hiring pipeline: move a candidate to a stage (new, contacted, replied, interview, offer, hired, passed), replace the team's notes on them, or add a new candidate. Find people with zordon_call name='recruiting'. This only updates PDS's own tracking; it never contacts a candidate. Say what you changed afterwards.",
+        inputSchema: z.object({
+          candidate: z.string().optional().describe('Name (or part of it) of an existing candidate to update.'),
+          stage: z.enum(STAGES).optional().describe('New stage.'),
+          notes: z.string().max(4000).optional().describe("New notes; replaces the team's existing notes for this candidate."),
+          add: z
+            .object({
+              name: z.string().min(1).max(200),
+              title: z.string().max(200).optional(),
+              employer: z.string().max(200).optional(),
+              city: z.string().max(120).optional(),
+              email: z.string().max(200).optional(),
+              phone: z.string().max(60).optional(),
+              linkedin_url: z.string().url().optional(),
+              role_sought: z.string().max(200).optional(),
+            })
+            .optional()
+            .describe('A new candidate to add (use instead of candidate).'),
+        }),
+      },
+      async ({ candidate, stage, notes, add }) =>
+        run(async () => {
+          const sb = db();
+          if (add) {
+            const { data, error } = await sb.from('recruiting_candidates').insert({ ...add, stage: stage ?? 'new', notes: notes ?? null }).select('id, name, stage').single();
+            if (error) throw new Error(error.message);
+            return JSON.stringify({ added: data });
+          }
+          if (!candidate?.trim()) return JSON.stringify({ error: 'Name the candidate to update, or pass `add` for a new one.' });
+          if (!stage && notes === undefined) return JSON.stringify({ error: 'Nothing to change: pass a stage, notes, or both.' });
+          const { data: found, error: findError } = await sb.from('recruiting_candidates').select('id, name, employer, stage').ilike('name', `%${candidate.trim().replace(/[%_]/g, '')}%`).limit(6);
+          if (findError) throw new Error(findError.message);
+          if (!found?.length) return JSON.stringify({ error: `No candidate matches "${candidate}".` });
+          if (found.length > 1) return JSON.stringify({ error: 'More than one candidate matches. Use the full name.', matches: found.map((f) => `${f.name} (${f.employer ?? 'no employer'})`) });
+          const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+          if (stage) {
+            patch.stage = stage;
+            if (stage === 'contacted') patch.last_contact_on = new Date().toISOString().slice(0, 10);
+          }
+          if (notes !== undefined) patch.notes = notes.trim() || null;
+          const { error } = await sb.from('recruiting_candidates').update(patch).eq('id', found[0].id);
+          if (error) throw new Error(error.message);
+          return JSON.stringify({ updated: found[0].name, was: STAGE_LABELS[found[0].stage as keyof typeof STAGE_LABELS], now: stage ? STAGE_LABELS[stage] : undefined, notes_replaced: notes !== undefined });
+        }),
+    );
   },
   {
-    serverInfo: { name: 'pds-logix-hq', version: '1.1.0' },
+    serverInfo: { name: 'pds-logix-hq', version: '1.2.0' },
   },
 );
 
-function authorized(request: Request): boolean {
+async function authorized(request: Request): Promise<boolean> {
+  const key = new URL(request.url).searchParams.get('key');
+  if (!key) return false;
+  // The site-wide secret from the environment, if one is set.
   const secret = process.env.MCP_CONNECTOR_SECRET;
-  if (!secret) return false; // unconfigured = closed
-  return new URL(request.url).searchParams.get('key') === secret;
+  if (secret && key === secret) return true;
+  // Or a link made on the Settings page, which can be revoked on its own.
+  return connectorKeyValid(key);
 }
 
-const guarded = (request: Request) =>
-  authorized(request)
+const guarded = async (request: Request) =>
+  (await authorized(request))
     ? handler(request)
     : new Response(JSON.stringify({ error: 'forbidden' }), {
         // 403, not 401: a 401 tells MCP clients to attempt an OAuth sign-in

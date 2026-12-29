@@ -1,4 +1,5 @@
 import { getBalanceSheet } from '@/lib/integrations/pdsbooks';
+import { ExportButton } from '@/components/crm/ExportButton';
 import { Empty } from '@/components/crm/ui';
 import { AccountSection, BooksNote, Kpi, StatRow, usd, usd2 } from '@/components/crm/FinReport';
 
@@ -24,6 +25,16 @@ export default async function BalanceSheetPage() {
         account is overdrawn.
       </p>
 
+      <div className="flex justify-center"><ExportButton raw fileName={`PDS balance sheet ${d.asOf}`} sheet="Balance sheet" rows={[
+          ...d.assets.map((l) => ({ Section: 'Assets', Account: l.account, Amount: l.amount })),
+          ...d.liabilities.map((l) => ({ Section: 'Liabilities', Account: l.account, Amount: l.amount })),
+          ...d.equity.map((l) => ({ Section: 'Equity', Account: l.account, Amount: l.amount })),
+          { Section: 'Equity', Account: `Earnings before ${d.asOf.slice(0, 4)}, not yet closed`, Amount: d.priorYearsIncome },
+          { Section: 'Equity', Account: `Net income, ${d.asOf.slice(0, 4)} to date`, Amount: d.yearToDateIncome },
+          { Section: 'Totals', Account: 'Total assets', Amount: d.totalAssets },
+          { Section: 'Totals', Account: 'Total liabilities', Amount: d.totalLiabilities },
+          { Section: 'Totals', Account: 'Total equity', Amount: d.totalEquity },
+        ]} /></div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <Kpi label="Total assets" value={usd(d.totalAssets)} />
         <Kpi label="Total liabilities" value={usd(d.totalLiabilities)} />

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ExportButton } from '@/components/crm/ExportButton';
 import { listContacts } from '@/lib/crm/data';
 import { CrmHeader, Table, Th, Td, Empty } from '@/components/crm/ui';
 
@@ -8,7 +9,7 @@ export default async function ContactsPage() {
   const contacts = await listContacts();
   return (
     <div className="mx-auto max-w-5xl">
-      <CrmHeader title="Contacts" />
+      <CrmHeader title="Contacts" extra={<ExportButton rows={contacts as unknown as Record<string, unknown>[]} fileName="PDS contacts" />} />
       {contacts.length === 0 ? (
         <Empty>No contacts yet. Add contacts from a client’s page.</Empty>
       ) : (

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ExportButton } from './ExportButton';
 
 // ---- shapes (mirror /api/production/summary) --------------------------------
 type Named = { units: number } & Record<string, string | number>;
@@ -375,6 +376,20 @@ export function ProductionDashboard({
       </div>
 
       {/* KPIs */}
+      <div className="flex justify-center">
+        <ExportButton
+          raw
+          fileName={`PDS production${location ? ` ${location}` : ''} ${range.from ?? 'all'} to ${range.to ?? 'date'}`}
+          sheet="Production"
+          rows={[
+            ...(summary.by_staff ?? []).map((r) => ({ Breakdown: 'By person', Name: r.staff, Units: r.units })),
+            ...(summary.locations ?? []).map((r) => ({ Breakdown: 'By location', Name: r.location, Units: r.units })),
+            ...(summary.by_service ?? []).map((r) => ({ Breakdown: 'By service type', Name: r.service_type, Units: r.units })),
+            ...(summary.by_month ?? []).map((r) => ({ Breakdown: 'By month', Name: r.month, Units: r.units })),
+            ...(summary.by_day ?? []).map((r) => ({ Breakdown: 'By day', Name: String(r.day).slice(0, 10), Units: r.units })),
+          ]}
+        />
+      </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Kpi label="Units" value={nf(summary.total_units ?? 0)} tone={TONE.cyan} sub={summary.date_from ? `${summary.date_from} → ${summary.date_to}` : undefined} />
         <Kpi label="Per day" value={nf(perDay)} tone={TONE.ink} sub={`over ${days} day${days === 1 ? '' : 's'}`} />
