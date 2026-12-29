@@ -8,7 +8,8 @@ export const runtime = 'nodejs';
 // GET ?code=… → exchange the code for tokens, store them, and return to the page.
 export async function GET(req: NextRequest) {
   const profile = await getCurrentProfile();
-  const back = new URL('/crm/cashflow', req.nextUrl.origin);
+  const state = req.nextUrl.searchParams.get('state') ?? '';
+  const back = new URL(/^\/crm(\/[a-z0-9\/-]*)?$/i.test(state) ? state : '/crm/cashflow', req.nextUrl.origin);
   if (profile?.role !== 'owner' && profile?.role !== 'admin') {
     back.searchParams.set('google', 'forbidden');
     return NextResponse.redirect(back);

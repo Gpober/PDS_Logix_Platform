@@ -4,6 +4,7 @@ import { CrmHeader, Empty } from '@/components/crm/ui';
 import { BankConnections } from '@/components/crm/BankConnections';
 import { SettingsConnectors } from '@/components/crm/SettingsConnectors';
 import { SettingsSocial } from '@/components/crm/SettingsSocial';
+import { SettingsGoogle } from '@/components/crm/SettingsGoogle';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,6 +26,12 @@ export default async function SettingsPage() {
       <section className="rounded-2xl border border-line bg-white p-6">
         <h2 className="mb-4 text-center font-display text-xl">AI connectors</h2>
         {isOwner ? <SettingsConnectors /> : <Empty>Only an owner or admin can manage connectors.</Empty>}
+      </section>
+
+      <section className="rounded-2xl border border-line bg-white p-6">
+        <h2 className="mb-1 text-center font-display text-xl">Google: mailbox and Drive</h2>
+        <p className="mb-4 text-center text-sm text-stone">One connection powers the Mailbox, Documents, the cash-forecast sheet and emailed reports.</p>
+        {isOwner ? <SettingsGoogle /> : <Empty>Only an owner or admin can manage the Google connection.</Empty>}
       </section>
 
       <section className="rounded-2xl border border-line bg-white p-6">

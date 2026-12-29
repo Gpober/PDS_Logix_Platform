@@ -1,3 +1,4 @@
+import { sendMail } from '@/lib/integrations/google';
 import { PLATFORM_IDS, cancelPost, createPost, zernioConfigured } from '@/lib/integrations/zernio';
 import { NextResponse } from 'next/server';
 import { listClients } from '@/lib/crm/data';
@@ -184,6 +185,27 @@ export async function executeAction(kind: string | undefined, input: Record<stri
       if (!id) return NextResponse.json({ ok: false, error: 'No post was named.' });
       const done = await cancelPost(id);
       return NextResponse.json({ ok: true, message: `Cancelled the scheduled post${done.content ? `: “${done.content.slice(0, 80)}”` : ''}.` });
+    }
+
+    // ---- email -------------------------------------------------------------
+    // The person has read the recipients and the full text and pressed Confirm.
+    if (kind === 'send_email') {
+      const emails = (v: unknown) =>
+        Array.isArray(v) ? Array.from(new Set(v.filter((x): x is string => typeof x === 'string').map((x) => x.trim()).filter((x) => /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(x)))).slice(0, 20) : [];
+      const to = emails(input.to);
+      const cc = emails(input.cc);
+      const subject = typeof input.subject === 'string' ? input.subject.replace(/[\r\n]+/g, ' ').trim().slice(0, 200) : '';
+      const text = typeof input.body === 'string' ? input.body.trim().slice(0, 20000) : '';
+      if (!to.length) return NextResponse.json({ ok: false, error: 'No valid recipient address.' });
+      if (!subject || !text) return NextResponse.json({ ok: false, error: 'The email needs a subject and a message.' });
+      const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const html =
+        '<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#1c2733">' +
+        esc(text).split(/\n{2,}/).map((para) => `<p style="margin:0 0 14px">${para.replace(/\n/g, '<br>')}</p>`).join('') +
+        '</div>';
+      const sent = await sendMail({ to, cc, subject, html });
+      if (!sent.ok) return NextResponse.json({ ok: false, error: sent.error ?? 'The email did not send.' });
+      return NextResponse.json({ ok: true, message: `Email sent to ${to.join(', ')}${cc.length ? ` (cc ${cc.join(', ')})` : ''}.` });
     }
 
     // ---- CRM writes --------------------------------------------------------

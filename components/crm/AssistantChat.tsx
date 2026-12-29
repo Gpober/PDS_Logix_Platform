@@ -71,6 +71,9 @@ const TOOL_LABELS: Record<string, string> = {
   balance_sheet: 'Reading the balance sheet',
   payroll: 'Adding up payroll',
   attention_check: 'Checking what needs attention',
+  mailbox: 'Reading the mailbox',
+  documents: 'Looking in Drive',
+  send_email: 'Preparing an email',
   recruiting: 'Reading the recruiting pipeline',
   social_media: 'Reading social media',
   schedule_social_post: 'Preparing a social post',
@@ -886,6 +889,7 @@ const ACTION_TITLES: Record<string, string> = {
   create_invoice: 'Create invoice',
   create_bill: 'Create bill',
   schedule_social_post: 'Post to social media',
+  send_email: 'Send an email',
   cancel_social_post: 'Cancel a scheduled post',
   update_invoice: 'Fix invoice',
   delete_invoices: 'Delete duplicate invoices',
@@ -965,6 +969,17 @@ function ActionCard({ action, onConfirm, onCancel }: { action: PendingAction; on
             <p className="break-all text-xs text-stone">With: {input.media_urls.map(String).join(', ')}</p>
           )}
           <p className="text-xs text-stone">This is public once it goes out.</p>
+        </div>
+      )}
+      {name === 'send_email' && (
+        <div className="space-y-2 text-ink">
+          <div className="text-stone">
+            To <span className="text-ink">{Array.isArray(input.to) ? input.to.map(String).join(', ') : '—'}</span>
+            {Array.isArray(input.cc) && input.cc.length > 0 ? <> · Cc <span className="text-ink">{input.cc.map(String).join(', ')}</span></> : null}
+          </div>
+          <div className="font-medium">{String(input.subject ?? '')}</div>
+          <p className="whitespace-pre-wrap rounded-lg border border-line bg-ivory p-3">{String(input.body ?? '')}</p>
+          <p className="text-xs text-stone">Goes out from the connected business mailbox. It can’t be unsent.</p>
         </div>
       )}
       {name === 'cancel_social_post' && (
