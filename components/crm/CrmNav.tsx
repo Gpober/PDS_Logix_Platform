@@ -29,6 +29,7 @@ const groups = [
   ] },
   { key: 'people', label: 'People & Pay', items: [
     { href: '/crm/staff', label: 'Team' },
+    { href: '/crm/recruiting', label: 'Recruiting' },
     { href: '/crm/time', label: 'Time Clock' },
     { href: '/crm/pay', label: 'Pay' },
   ] },

@@ -67,6 +67,12 @@ const TOOL_LABELS: Record<string, string> = {
   pnl_by_account: 'Itemizing the P&L by account',
   financials_trend: 'Trending the P&L over time',
   ar_aging: 'Aging receivables',
+  ap_aging: 'Aging payables',
+  balance_sheet: 'Reading the balance sheet',
+  payroll: 'Adding up payroll',
+  attention_check: 'Checking what needs attention',
+  recruiting: 'Reading the recruiting pipeline',
+  social_media: 'Reading social media',
   cash_flow: 'Building the cash-flow statement',
   cash_calendar: 'Reading the cash calendar',
   cash_forecast: 'Forecasting cash',
@@ -97,10 +103,12 @@ const deviceKind = (): 'phone' | 'desktop' =>
   typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches ? 'phone' : 'desktop';
 
 const STARTERS = [
-  'How are we doing right now — jobs, pipeline, and invoiced totals?',
-  'Which completed jobs haven’t been invoiced yet?',
-  'Show me our biggest clients by number of jobs.',
-  'Assemble the team to find where our next revenue is.',
+  'Brief me: units, cash, payroll, and anything slipping.',
+  'How did we do this month versus last month, by location?',
+  'Who owes us money, and how late is it?',
+  'Will we make payroll this Friday?',
+  'Who are our top producers this month and what did they earn?',
+  'Build me a one-page report on this year’s profit by client.',
 ];
 
 // ---- CSV parsing (contacts) ------------------------------------------------
@@ -452,7 +460,7 @@ function toApiMessages(msgs: Msg[]): Array<{ role: string; content: unknown }> {
   });
 }
 
-export function AssistantChat({ userName }: { userName?: string | null }) {
+export function AssistantChat({ userName, initialPrompt }: { userName?: string | null; initialPrompt?: string }) {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -479,6 +487,17 @@ export function AssistantChat({ userName }: { userName?: string | null }) {
     }
     hydrated.current = true;
   }, []);
+
+  // A question handed over from the home page (?q=…) is asked once, then the
+  // address is cleaned so a reload doesn't ask it again.
+  const askedInitial = useRef(false);
+  useEffect(() => {
+    if (askedInitial.current || !initialPrompt?.trim()) return;
+    askedInitial.current = true;
+    window.history.replaceState(null, '', window.location.pathname);
+    send(initialPrompt);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialPrompt]);
 
   useEffect(() => {
     if (!hydrated.current) return;
@@ -688,19 +707,20 @@ export function AssistantChat({ userName }: { userName?: string | null }) {
         {empty ? (
           <div className="flex h-full flex-col items-center justify-center gap-6 text-center">
             <div>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/pride-crest-white.png" alt="" className="mx-auto mb-4 h-16 w-auto" />
               <h1 className="font-display text-3xl">{ASSISTANT_NAME}</h1>
-              <p className="mt-2 max-w-md text-sm text-stone">
-                Your PDS Logix operations assistant{userName ? `, ${userName.split(' ')[0]}` : ''}. Ask about jobs,
-                clients, staff, assets, leads, or the books — it reads live from the CRM, and can draft, build reports,
-                and take gated actions with your confirmation.
+              <p className="mx-auto mt-2 max-w-md text-sm text-stone">
+                Ask about units, payroll, cash, the books, clients or leads{userName && !userName.includes('@') ? `, ${userName.split(' ')[0]}` : ''}.
+                Every number comes from live PDS data, and anything that changes a record waits for your confirmation.
               </p>
             </div>
-            <div className="grid w-full max-w-lg gap-2 sm:grid-cols-2">
+            <div className="grid w-full max-w-2xl gap-2 sm:grid-cols-2">
               {STARTERS.map((s) => (
                 <button
                   key={s}
                   onClick={() => send(s)}
-                  className="rounded-xl border border-line bg-white px-4 py-3 text-left text-sm text-ink transition-colors hover:border-ink"
+                  className="rounded-xl border border-line bg-white px-4 py-3 text-center text-sm text-ink transition-colors hover:border-tulip"
                 >
                   {s}
                 </button>

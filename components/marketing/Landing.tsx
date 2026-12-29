@@ -29,8 +29,12 @@ export function Landing() {
       {/* ---------- Nav ---------- */}
       <header className="sticky top-0 z-50 border-b border-line bg-[#0B0E13]/90 backdrop-blur-xl">
         <div className="container-x flex items-center justify-between py-4">
-          <span className="font-display text-xl tracking-tight text-ink">
-            PDS <span className="text-tulip">Logix</span>
+          <span className="flex items-center gap-2.5 font-display text-xl tracking-tight text-ink">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/pride-crest-white.png" alt="Pride Dealer Services" className="h-9 w-auto" />
+            <span>
+              PDS <span className="text-tulip">Logix</span>
+            </span>
           </span>
           <Link
             href="/login"

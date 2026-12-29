@@ -62,7 +62,7 @@ export default function ResetPasswordPage() {
       <form onSubmit={handleSubmit} className="w-full max-w-sm">
         <div className="text-center">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/pds-crest.svg" alt="" className="mx-auto mb-4 h-14 w-14" />
+          <img src="/pride-logo-white.png" alt="Pride Dealer Services" className="mx-auto mb-4 h-28 w-auto" />
           <p className="eyebrow">Team CRM</p>
           <h1 className="mb-6 font-display text-3xl">Choose a new password</h1>
         </div>

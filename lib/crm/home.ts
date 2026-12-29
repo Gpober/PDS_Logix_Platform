@@ -1,0 +1,159 @@
+import { createServerSupabase } from '@/lib/supabase/server';
+import { getArAging, getCompanyFinancials, getFinancialsTrend, type TrendPeriod } from '@/lib/integrations/pdsbooks';
+import { productionSummary, resolveMonthlyGoal, type ProductionSummary } from './data';
+
+// Everything the home page shows, gathered in one pass. Each source is read on
+// its own and allowed to fail quietly: a books outage should cost the page its
+// finance tiles, not the whole page.
+
+const TZ = 'America/Chicago'; // PDS runs on Dallas time
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** Today's calendar date in Dallas, as parts. */
+export function dallasToday(now = new Date()): { y: number; m: number; d: number; iso: string; hour: number } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false,
+  }).formatToParts(now);
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
+  const y = get('year'), m = get('month'), d = get('day');
+  return { y, m, d, iso: `${y}-${pad(m)}-${pad(d)}`, hour: get('hour') % 24 };
+}
+
+const shiftDay = (iso: string, days: number) => {
+  const t = new Date(`${iso}T12:00:00Z`);
+  t.setUTCDate(t.getUTCDate() + days);
+  return t.toISOString().slice(0, 10);
+};
+
+export interface HomeBeat {
+  ran_at: string;
+  notable: boolean;
+  headline: string | null;
+  one_thing: string | null;
+  hand_off: string[];
+  outcome: string;
+}
+
+export interface HomeData {
+  today: string;
+  monthLabel: string;
+  counts: { clients: number; staff: number; activeStaff: number; leads: number; newLeads: number; jobs: number };
+  production: {
+    ok: boolean;
+    month: ProductionSummary | null;
+    monthUnits: number;
+    lastMonthUnits: number;        // the full previous month
+    lastMonthToDate: number;       // previous month through the same day, for a fair comparison
+    goal: number;
+    daily: { day: string; units: number }[]; // last 14 days, oldest first, gaps filled with 0
+    todayUnits: number;
+  };
+  books: {
+    status: 'ok' | 'not_configured' | 'error';
+    asOf: string | null;
+    ytd: { revenue: number; netIncome: number; grossMargin: number; netMargin: number } | null;
+    cash: number | null;
+    arTotal: number | null;
+    arPastDue: number | null;
+    apTotal: number | null;
+    months: TrendPeriod[]; // this year, by month, only months with activity
+    topAr: { customer: string; total: number; pastDue: number }[];
+  };
+  beat: HomeBeat | null;
+}
+
+async function settle<T>(p: PromiseLike<T>, fallback: T): Promise<T> {
+  try {
+    return await p;
+  } catch {
+    return fallback;
+  }
+}
+
+export async function getHomeData(): Promise<HomeData> {
+  const t = dallasToday();
+  const monthStart = `${t.y}-${pad(t.m)}-01`;
+  const prevY = t.m === 1 ? t.y - 1 : t.y;
+  const prevM = t.m === 1 ? 12 : t.m - 1;
+  const prevStart = `${prevY}-${pad(prevM)}-01`;
+  const prevDays = new Date(Date.UTC(prevY, prevM, 0)).getUTCDate();
+  const prevEnd = `${prevY}-${pad(prevM)}-${pad(prevDays)}`;
+  const prevSameDay = `${prevY}-${pad(prevM)}-${pad(Math.min(t.d, prevDays))}`;
+  const twoWeeksAgo = shiftDay(t.iso, -13);
+
+  const sb = await createServerSupabase();
+  const head = (table: string) => sb.from(table).select('*', { count: 'exact', head: true });
+
+  const [
+    clients, staff, activeStaff, leads, newLeads, jobs,
+    month, lastMonth, lastToDate, recent, goal,
+    ytdRes, trendRes, agingRes, beatRes,
+  ] = await Promise.all([
+    settle(head('clients').then((r) => r.count ?? 0), 0),
+    settle(head('staff').then((r) => r.count ?? 0), 0),
+    settle(head('staff').eq('is_active', true).then((r) => r.count ?? 0), 0),
+    settle(head('leads').then((r) => r.count ?? 0), 0),
+    settle(head('leads').gte('created_at', `${shiftDay(t.iso, -7)}T00:00:00Z`).then((r) => r.count ?? 0), 0),
+    settle(head('jobs').then((r) => r.count ?? 0), 0),
+    settle<ProductionSummary | null>(productionSummary({ from: monthStart, to: t.iso }), null),
+    settle<ProductionSummary | null>(productionSummary({ from: prevStart, to: prevEnd }), null),
+    settle<ProductionSummary | null>(productionSummary({ from: prevStart, to: prevSameDay }), null),
+    settle<ProductionSummary | null>(productionSummary({ from: twoWeeksAgo, to: t.iso }), null),
+    settle(resolveMonthlyGoal(null, `${t.y}-${pad(t.m)}`), 0),
+    settle(getCompanyFinancials({ from: `${t.y}-01-01`, to: t.iso }), { status: 'error' as const, message: 'unavailable' }),
+    settle(getFinancialsTrend({ from: `${t.y}-01-01`, to: t.iso }, 'month'), { status: 'error' as const, message: 'unavailable' }),
+    settle(getArAging(), { status: 'error' as const, message: 'unavailable' }),
+    settle(
+      sb.from('heartbeats').select('ran_at, notable, headline, one_thing, hand_off, outcome')
+        .order('ran_at', { ascending: false }).limit(1).maybeSingle().then((r) => r.data),
+      null,
+    ),
+  ]);
+
+  // Last 14 days, every day present so the bars line up with the calendar.
+  const byDay = new Map((recent?.by_day ?? []).map((r) => [String(r.day).slice(0, 10), Number(r.units) || 0]));
+  const daily = Array.from({ length: 14 }, (_, i) => {
+    const day = shiftDay(twoWeeksAgo, i);
+    return { day, units: byDay.get(day) ?? 0 };
+  });
+
+  const c = ytdRes.status === 'ok' ? ytdRes.data : null;
+  const months = trendRes.status === 'ok'
+    ? trendRes.data.periods.filter((p) => p.revenue !== 0 || p.netIncome !== 0)
+    : [];
+  const topAr = agingRes.status === 'ok'
+    ? agingRes.data.rows.slice(0, 4).map((r) => ({
+        customer: r.customer, total: r.total, pastDue: Math.round((r.d31_60 + r.d61_90 + r.d90_plus) * 100) / 100,
+      }))
+    : [];
+
+  const b = beatRes as (Omit<HomeBeat, 'hand_off'> & { hand_off: string[] | null }) | null;
+
+  return {
+    today: t.iso,
+    monthLabel: new Date(`${monthStart}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' }),
+    counts: { clients, staff, activeStaff, leads, newLeads, jobs },
+    production: {
+      ok: month !== null,
+      month,
+      monthUnits: month?.total_units ?? 0,
+      lastMonthUnits: lastMonth?.total_units ?? 0,
+      lastMonthToDate: lastToDate?.total_units ?? 0,
+      goal,
+      daily,
+      todayUnits: byDay.get(t.iso) ?? 0,
+    },
+    books: {
+      status: ytdRes.status === 'ok' ? 'ok' : ytdRes.status === 'not_configured' ? 'not_configured' : 'error',
+      asOf: c?.asOf ?? null,
+      ytd: c ? { revenue: c.revenue, netIncome: c.netIncome, grossMargin: c.grossMargin, netMargin: c.netMargin } : null,
+      cash: c?.cashBalance ?? null,
+      arTotal: c?.receivables.total ?? null,
+      arPastDue: c?.receivables.pastDue ?? null,
+      apTotal: c?.payables.total ?? null,
+      months,
+      topAr,
+    },
+    beat: b ? { ...b, hand_off: b.hand_off ?? [] } : null,
+  };
+}

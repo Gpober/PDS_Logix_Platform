@@ -23,6 +23,17 @@
 }
 
 @layer components {
+  /* Logo variants: white crest on screen, the black lockup on paper. */
+  .print-only {
+    display: none;
+  }
+  /* Soft panel used on the home page: a faint cyan glow at the top edge. */
+  .panel {
+    @apply rounded-2xl border border-line bg-white;
+  }
+  .panel-glow {
+    background-image: radial-gradient(120% 90% at 50% -20%, rgba(22, 180, 232, 0.14), transparent 60%);
+  }
   .container-x {
     @apply mx-auto w-full max-w-container px-5 sm:px-8;
   }
@@ -102,6 +113,8 @@
    paper). Charts stay vector; text stays selectable. See PrintReportButton. */
 @media print {
   .no-print { display: none !important; }
+  .screen-only { display: none !important; }
+  .print-only { display: block !important; }
   body { background: #fff !important; }
   body * { visibility: hidden !important; }
   #report-print-area,
