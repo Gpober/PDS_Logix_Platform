@@ -30,6 +30,10 @@ Cookie-authenticated, owner/admin/member roles. Tabs:
   that never made their list — with their charges attached and a CSV export to
   work the gaps. Zordon reads the same result with `car_count_recon`.
 - **Leads** — the inbound lead pipeline
+- **Social Media** — connect PDS's accounts (LinkedIn, Facebook, Instagram, Google
+  Business Profile and more), write and schedule posts with a review step before
+  anything goes out, and see reach and engagement by platform. Runs on Zernio;
+  needs `ZERNIO_API_KEY`. Owner/admin only.
 - **Assistant** — `Zordon`, the operations chief-of-staff (owner/admin only;
   needs `ANTHROPIC_API_KEY`). Reads live from the whole CRM and the books, and —
   built to parity with the Tulips backend — also:
