@@ -1,4 +1,6 @@
+import Link from 'next/link';
 import { getApAging } from '@/lib/integrations/pdsbooks';
+import { detailHref } from '@/lib/crm/finLinks';
 import { ExportButton } from '@/components/crm/ExportButton';
 import { Empty } from '@/components/crm/ui';
 import { BooksNote, Kpi, usd, usd2 } from '@/components/crm/FinReport';
@@ -52,12 +54,12 @@ export default async function ApPage() {
             <tbody>
               {rows.map((r) => (
                 <tr key={r.vendor} className="border-t border-line hover:bg-blush/30">
-                  <td className="px-4 py-2.5 text-ink">{r.vendor}</td>
+                  <td className="px-4 py-2.5 text-ink"><Link href={detailHref({ account: 'Accounts Payable (A/P)', name: r.vendor, title: `Payables — ${r.vendor}`, norm: 'credit', back: 'balance-sheet' })} title="See what the books hold for this vendor" className="hover:text-tulip hover:underline">{r.vendor}</Link></td>
                   <td className="px-4 py-2.5 tabular-nums text-stone">{r.current ? usd2(r.current) : '—'}</td>
                   <td className="px-4 py-2.5 tabular-nums text-stone">{r.d31_60 ? usd2(r.d31_60) : '—'}</td>
                   <td className="px-4 py-2.5 tabular-nums text-stone">{r.d61_90 ? usd2(r.d61_90) : '—'}</td>
                   <td className={'px-4 py-2.5 tabular-nums ' + (r.d90_plus ? 'text-[#B91C1C]' : 'text-stone')}>{r.d90_plus ? usd2(r.d90_plus) : '—'}</td>
-                  <td className="px-4 py-2.5 font-medium tabular-nums text-ink">{usd2(r.total)}</td>
+                  <td className="px-4 py-2.5 font-medium tabular-nums text-ink"><Link href={detailHref({ account: 'Accounts Payable (A/P)', name: r.vendor, title: `Payables — ${r.vendor}`, norm: 'credit', back: 'balance-sheet' })} className="underline decoration-dotted underline-offset-4 hover:text-tulip">{usd2(r.total)}</Link></td>
                 </tr>
               ))}
               <tr className="border-t-2 border-line bg-blush/20 font-medium">

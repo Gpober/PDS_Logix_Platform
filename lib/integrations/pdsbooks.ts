@@ -697,17 +697,23 @@ export interface CashFlow {
   dueReceivables: { customer: string; amount: number; dueDate: string | null; number: string | null }[];
   payables: { vendor: string; amount: number; dueDate: string | null; number: string | null }[];
   summary: { dueIn: number; owedOut: number; net: number };
+  /** Plain-words notes on what was left out and why, shown on the forecast. */
+  notes: string[];
 }
 
-// Forward cash view: open receivables (money due in, by due date) and open
-// payables (money owed out) — from the aging tables, so it matches QBO. Optional
-// window filters by due date.
+// Forward cash view: open receivables (money due in, by due date) and what is
+// owed out. Receivables come from the books' own open invoices. Payables follow
+// the ledger: QuickBooks' old open-bill list is left over from before the move and
+// is only used when it agrees with the ledger. Optional window filters by due date.
 export async function getCashFlow(range?: { from?: string; to?: string }): Promise<BooksResult<CashFlow>> {
   if (!booksConfigured()) return { status: 'not_configured' };
   try {
-    const arQ = scoped(db().from('ar_aging_detail').select('customer,due_date,open_balance,number')).gt('open_balance', 0);
-    const apQ = scoped(db().from('ap_aging').select('vendor,due_date,open_balance,number')).gt('open_balance', 0);
-    const [{ data: ar }, { data: ap }] = await Promise.all([arQ, apQ]);
+    const [openRes, apRes, control] = await Promise.all([
+      getOpenInvoices(),
+      scoped(db().from('ap_aging').select('vendor,due_date,open_balance,number')).gt('open_balance', 0),
+      getLedgerControl().catch(() => null),
+    ]);
+    if (openRes.status === 'error') throw new Error(openRes.message);
 
     const inWindow = (due: string | null): boolean => {
       if (!range?.from && !range?.to) return true;
@@ -717,14 +723,22 @@ export async function getCashFlow(range?: { from?: string; to?: string }): Promi
       return true;
     };
 
-    const dueReceivables = ((ar ?? []) as { customer: string | null; due_date: string | null; open_balance: number; number: string | null }[])
-      .filter((r) => inWindow(r.due_date))
-      .map((r) => ({ customer: r.customer ?? 'Not specified', amount: round2(num(r.open_balance)), dueDate: r.due_date, number: r.number ?? null }))
+    const dueReceivables = (openRes.status === 'ok' ? openRes.data.invoices : [])
+      .filter((i) => i.balance > 0 && inWindow(i.due))
+      .map((i) => ({ customer: (i.customer.split(':')[0] || '').trim() || 'Not specified', amount: round2(i.balance), dueDate: i.due, number: i.number || null }))
       .sort((a, b) => b.amount - a.amount);
-    const payables = ((ap ?? []) as { vendor: string | null; due_date: string | null; open_balance: number; number: string | null }[])
-      .filter((r) => inWindow(r.due_date))
-      .map((r) => ({ vendor: r.vendor ?? 'Unknown', amount: round2(num(r.open_balance)), dueDate: r.due_date, number: r.number ?? null }))
-      .sort((a, b) => b.amount - a.amount);
+
+    const bills = ((apRes.data ?? []) as { vendor: string | null; due_date: string | null; open_balance: number; number: string | null }[])
+      .map((r) => ({ vendor: r.vendor ?? 'Unknown', amount: round2(num(r.open_balance)), dueDate: r.due_date, number: r.number ?? null }));
+    const billsTotal = round2(bills.reduce((t, b) => t + b.amount, 0));
+    const notes: string[] = [];
+    let owed = bills;
+    if (control && Math.abs(control.payable - billsTotal) >= 1) {
+      const usdN = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n);
+      owed = control.payable > 0.005 ? [{ vendor: 'Payables per the books', amount: round2(control.payable), dueDate: null, number: null }] : [];
+      notes.push(`The old open-bill list (${usdN(billsTotal)}) is left over from QuickBooks and is not carried in the ledger, so the forecast uses what the books say is owed: ${usdN(control.payable)}.`);
+    }
+    const payables = owed.filter((b) => inWindow(b.dueDate)).sort((a, b) => b.amount - a.amount);
 
     const dueIn = round2(dueReceivables.reduce((s, r) => s + r.amount, 0));
     const owedOut = round2(payables.reduce((s, r) => s + r.amount, 0));
@@ -734,10 +748,23 @@ export async function getCashFlow(range?: { from?: string; to?: string }): Promi
         from: range?.from ?? '', to: range?.to ?? '',
         dueReceivables, payables,
         summary: { dueIn, owedOut, net: round2(dueIn - owedOut) },
+        notes,
       },
     };
   } catch (e) {
     return { status: 'error', message: e instanceof Error ? e.message : 'Could not read the cash calendar.' };
+  }
+}
+
+/** Date of the latest bank posting in the books, so cash is never read as fresher than it is. */
+export async function getCashFreshness(): Promise<string | null> {
+  if (!booksConfigured()) return null;
+  try {
+    const { data } = await scoped(db().from('journal_entry_lines').select('date')).eq('account_type', 'Bank').order('date', { ascending: false }).limit(1).maybeSingle();
+    const d = (data as { date?: string } | null)?.date;
+    return d ? String(d).slice(0, 10) : null;
+  } catch {
+    return null;
   }
 }
 
@@ -922,6 +949,7 @@ export interface AccountLine {
   debit: number;
   credit: number;
   entry: string | null;      // the journal entry this line belongs to
+  account: string;
 }
 
 export interface AccountDetail {
@@ -939,27 +967,39 @@ export interface AccountDetail {
 const CREDIT_NORMAL = /income|revenue|liabilit|equity|payable|credit card/i;
 
 /** Every posting line for one account in a window. `from` omitted = since the start of the books. */
-export async function getAccountDetail(account: string, range: { from?: string; to: string }, cap = 500): Promise<BooksResult<AccountDetail>> {
+export interface AccountDetailOpts {
+  types?: string[];                 // every account of these types (Income, Bank, ...)
+  name?: string;                    // only this customer or vendor, and sub-customers under it
+  norm?: 'debit' | 'credit';        // the natural direction for the net
+  title?: string;
+}
+
+export async function getAccountDetail(account: string | string[] | null, range: { from?: string; to: string }, cap = 500, opts: AccountDetailOpts = {}): Promise<BooksResult<AccountDetail>> {
   if (!booksConfigured()) return { status: 'not_configured' };
   try {
     type Row = RawLine & { number: string | null; name: string | null; vendor: string | null; memo: string | null; class: string | null };
     const rows = (await fetchAll((lo, hi) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       let q: any = scoped(db().from('journal_entry_lines').select('entry_number,customer,vendor,name,account,account_type,debit,credit,posting,type,date,number,memo,class'))
-        .eq('account', account)
         .lte('date', range.to);
+      if (Array.isArray(account)) q = q.in('account', account);
+      else if (account) q = q.eq('account', account);
+      if (opts.types?.length) q = q.in('account_type', opts.types);
+      const who = (opts.name ?? '').replace(/["\\%_]/g, '').trim();
+      if (who) q = q.or(`customer.like."${who}%",name.like."${who}%",vendor.like."${who}%"`);
       if (range.from) q = q.gte('date', range.from);
       return q.order('date', { ascending: false }).range(lo, hi);
     })) as Row[];
     const posting = filterPosting(rows);
     const totalDebit = round2(posting.reduce((t, l) => t + num(l.debit), 0));
     const totalCredit = round2(posting.reduce((t, l) => t + num(l.credit), 0));
-    const accountType = posting[0]?.account_type ?? rows[0]?.account_type ?? null;
-    const creditNormal = CREDIT_NORMAL.test(accountType ?? '');
+    const kinds = new Set(posting.map((l) => l.account_type).filter(Boolean));
+    const accountType = kinds.size > 1 ? null : (posting[0]?.account_type ?? rows[0]?.account_type ?? null);
+    const creditNormal = opts.norm ? opts.norm === 'credit' : CREDIT_NORMAL.test(accountType ?? '');
     return {
       status: 'ok',
       data: {
-        account,
+        account: opts.title ?? (typeof account === 'string' ? account : 'Selected accounts'),
         from: range.from ?? null,
         to: range.to,
         accountType,
@@ -970,6 +1010,7 @@ export async function getAccountDetail(account: string, range: { from?: string; 
         lines: posting.slice(0, cap).map((l) => ({
           date: String(l.date ?? '').slice(0, 10),
           entry: (l as { entry_number?: string | null }).entry_number ?? null,
+          account: String((l as { account?: string | null }).account ?? ''),
           type: l.type,
           number: l.number,
           name: l.name || l.customer || l.vendor || null,

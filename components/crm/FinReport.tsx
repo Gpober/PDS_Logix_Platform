@@ -27,11 +27,14 @@ export function Kpi({ label, value, sub, bad, href }: { label: string; value: st
   return href ? <Link href={href} className={box + ' transition-colors hover:border-tulip/60'}>{body}</Link> : <div className={box}>{body}</div>;
 }
 
-export function StatRow({ label, value, muted, strong, bad, indent }: { label: string; value: string; muted?: boolean; strong?: boolean; bad?: boolean; indent?: boolean }) {
+export function StatRow({ label, value, muted, strong, bad, indent, href }: { label: string; value: string; muted?: boolean; strong?: boolean; bad?: boolean; indent?: boolean; href?: string }) {
+  const cls = 'tabular-nums ' + (bad ? 'text-[#B91C1C]' : strong ? 'font-medium text-ink' : muted ? 'text-stone' : 'text-ink');
   return (
     <div className="flex items-center justify-between gap-3">
       <span className={(indent ? 'pl-3 ' : '') + (muted ? 'text-stone' : strong ? 'font-medium text-ink' : 'text-ink')}>{label}</span>
-      <span className={'tabular-nums ' + (bad ? 'text-[#B91C1C]' : strong ? 'font-medium text-ink' : muted ? 'text-stone' : 'text-ink')}>{value}</span>
+      {href
+        ? <Link href={href} title="See the entries behind this number" className={cls + ' underline decoration-dotted underline-offset-4 hover:text-tulip'}>{value}</Link>
+        : <span className={cls}>{value}</span>}
     </div>
   );
 }
@@ -54,12 +57,14 @@ export function PeriodChips({ basePath, current }: { basePath: string; current: 
 }
 
 // A section of account lines with a subtotal — used by P&L and Balance Sheet.
-export function AccountSection({ title, lines, total, negate, hrefFor }: { title: string; lines: { account: string; amount: number }[]; total: number; negate?: boolean; hrefFor?: (account: string) => string }) {
+export function AccountSection({ title, lines, total, negate, hrefFor, totalHref }: { title: string; lines: { account: string; amount: number }[]; total: number; negate?: boolean; hrefFor?: (account: string) => string; totalHref?: string }) {
   return (
     <div className="rounded-2xl border border-line bg-white p-5">
       <div className="mb-2 flex items-center justify-between">
         <p className="text-xs uppercase tracking-wider text-stone">{title}</p>
-        <span className="font-display text-lg tabular-nums text-ink">{usd2(total)}</span>
+        {totalHref
+          ? <Link href={totalHref} title="See the entries behind this number" className="font-display text-lg tabular-nums text-ink underline decoration-dotted underline-offset-4 hover:text-tulip">{usd2(total)}</Link>
+          : <span className="font-display text-lg tabular-nums text-ink">{usd2(total)}</span>}
       </div>
       <div className="space-y-1 border-t border-line pt-2 text-sm">
         {lines.length === 0 ? (

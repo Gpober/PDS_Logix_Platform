@@ -1,5 +1,5 @@
 import { createServerSupabase } from '@/lib/supabase/server';
-import { getCashFlow, getCompanyFinancials } from '@/lib/integrations/pdsbooks';
+import { getCashFlow, getCashFreshness, getCompanyFinancials } from '@/lib/integrations/pdsbooks';
 import { getPlaidCashTotal } from '@/lib/integrations/plaid';
 import { payRoster } from './data';
 import { payPeriodByIndex, payPeriodContaining, type PayGroup } from './pay';
@@ -25,7 +25,7 @@ function lastFridayBefore(iso: string): string {
 }
 
 export interface ForecastAnchor { date: string; balance: number; source: 'plaid' | 'books' | 'manual'; capturedAt?: string; needsEntry?: boolean }
-export interface ForecastItem { label: string; amount: number; date: string | null; kind: 'ar' | 'ap' | 'payroll' | 'adjust'; basis?: string }
+export interface ForecastItem { label: string; amount: number; date: string | null; kind: 'ar' | 'ap' | 'payroll' | 'adjust'; basis?: string; ref?: string }
 export interface ForecastAdjustment { id: string; week_ending: string; label: string | null; amount: number; source: string }
 export interface ForecastWeek { index: number; weekEnd: string; inflow: number; outflow: number; payroll: number; net: number; endingBalance: number; items: ForecastItem[] }
 export interface CashForecast {
@@ -36,6 +36,10 @@ export interface CashForecast {
   totalIn: number;
   totalOut: number;
   booksConnected: boolean;
+  /** What was left out of the forecast and why, in plain words. */
+  notes: string[];
+  /** Latest bank posting in the books; cash after this date isn't in yet. */
+  cashThrough: string | null;
 }
 
 export async function listForecastAdjustments(): Promise<ForecastAdjustment[]> {
@@ -110,10 +114,12 @@ export async function buildCashForecast(opts?: { weeks?: number }): Promise<Cash
   // Money in / out from the books (real due dates).
   const cf = await getCashFlow();
   const booksConnected = cf.status === 'ok';
+  const notes = cf.status === 'ok' ? [...cf.data.notes] : [];
+  const cashThrough = await getCashFreshness();
   if (cf.status === 'ok') {
     for (const r of cf.data.dueReceivables) {
       const b = bucketOf(r.dueDate);
-      if (b) { wk[b - 1].inflow += r.amount; wk[b - 1].items.push({ label: r.customer, amount: r.amount, date: r.dueDate, kind: 'ar' }); }
+      if (b) { wk[b - 1].inflow += r.amount; wk[b - 1].items.push({ label: r.customer, amount: r.amount, date: r.dueDate, kind: 'ar', ref: r.number ?? undefined }); }
     }
     for (const r of cf.data.payables) {
       const b = bucketOf(r.dueDate);
@@ -169,5 +175,5 @@ export async function buildCashForecast(opts?: { weeks?: number }): Promise<Cash
     w.items.sort((a, b) => b.amount - a.amount);
   }
 
-  return { anchor, weeks: wk, horizonWeeks: weeks, lowPoint: low, totalIn: round2(totalIn), totalOut: round2(totalOut), booksConnected };
+  return { anchor, weeks: wk, horizonWeeks: weeks, lowPoint: low, totalIn: round2(totalIn), totalOut: round2(totalOut), booksConnected, notes, cashThrough };
 }
