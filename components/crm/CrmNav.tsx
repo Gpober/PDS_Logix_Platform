@@ -9,6 +9,7 @@ const standalone = [
   { href: '/crm', label: 'Home' },
   { href: '/crm/assistant', label: 'Zordon' },
   { href: '/crm/heartbeat', label: 'Heartbeat' },
+  { href: '/crm/settings', label: 'Settings' },
 ];
 
 // Everything else lives in collapsible sections so the sidebar reads tidy.
@@ -36,7 +37,6 @@ const groups = [
   { key: 'financials', label: 'Financials', items: [
     { href: '/crm/financials', label: 'Reports' },
     { href: '/crm/cashflow', label: 'Cash Forecast' },
-    { href: '/crm/settings', label: 'Settings' },
   ] },
 ];
 

@@ -10,6 +10,7 @@ import { PLATFORM_IDS, cancelPost, createPost, getResults, listAccounts, listPos
 import { ACTION_TOOLS, ASSISTANT_TOOLS, runAssistantTool } from '@/lib/assistant/tools';
 import { runAsService } from '@/lib/supabase/server';
 import { executeAction } from '@/lib/assistant/executeAction';
+import { connectorKeyValid } from '@/lib/crm/connectors';
 import { STAGES, STAGE_LABELS } from '@/lib/crm/recruitingStages';
 
 export const runtime = 'nodejs';
@@ -23,8 +24,9 @@ export const maxDuration = 300;
  * exposing a read-only view of the operations CRM, plus every lookup Zordon
  * has (zordon_functions / zordon_call). Zordon in the app remains the writer.
  *
- * Auth: the connector URL carries `?key=<MCP_CONNECTOR_SECRET>`, checked on
- * every request. claude.ai custom connectors cannot send custom headers
+ * Auth: the connector URL carries `?key=…`, checked on every request: either
+ * a link made on the Settings page (revocable, stored hashed) or the site-wide
+ * MCP_CONNECTOR_SECRET. claude.ai custom connectors cannot send custom headers
  * without OAuth, so the long random token in the URL is the credential —
  * treat the full URL as a secret. Unset secret = 403 for everyone.
  */
@@ -779,14 +781,18 @@ const handler = createMcpHandler(
   },
 );
 
-function authorized(request: Request): boolean {
+async function authorized(request: Request): Promise<boolean> {
+  const key = new URL(request.url).searchParams.get('key');
+  if (!key) return false;
+  // The site-wide secret from the environment, if one is set.
   const secret = process.env.MCP_CONNECTOR_SECRET;
-  if (!secret) return false; // unconfigured = closed
-  return new URL(request.url).searchParams.get('key') === secret;
+  if (secret && key === secret) return true;
+  // Or a link made on the Settings page, which can be revoked on its own.
+  return connectorKeyValid(key);
 }
 
-const guarded = (request: Request) =>
-  authorized(request)
+const guarded = async (request: Request) =>
+  (await authorized(request))
     ? handler(request)
     : new Response(JSON.stringify({ error: 'forbidden' }), {
         // 403, not 401: a 401 tells MCP clients to attempt an OAuth sign-in
