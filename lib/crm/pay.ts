@@ -3,7 +3,7 @@
 // group (staff.payroll_group). Before late Oct 2026 each group was paid its own
 // Friday (period end + 9 days), so payroll went out every Friday, alternating.
 // Since then both groups are paid together in one run every two weeks — see
-// PAY_RUN_DATES below.
+// PAY_RUN_OVERRIDES below.
 //
 // All math is UTC calendar-day math on YYYY-MM-DD strings so it never drifts
 // with server timezone. Override the group-A anchor with PAY_PERIOD_ANCHOR
@@ -19,18 +19,16 @@ export const GROUP_B_OFFSET_DAYS = 7; // group B is one week after group A
 export const PAY_DATE_LAG_DAYS = 9;   // OLD schedule: payday = period end + 9 days (a Friday)
 
 // NEW schedule (from the 2026-10-29 group-A period on): groups A and B are paid
-// together in ONE run every two weeks. A run pays group A's latest closed period
-// and group B's period from the week before, on the same day. The day is not a
-// fixed weekday (observed: Nov 17, Dec 2, Dec 17, Jan 5), so each run's pay date
-// is listed here; a run not yet listed defaults to group A's period end + 7 days.
-// Keys are the Thursday the group-A period of that run starts.
+// together in ONE run, semi-monthly on the 2nd and 17th (a day after Manheim and
+// Dent Wizard pay PDS on the 1st and 16th). A weekend date moves to the next
+// weekday. A run pays group A's latest closed period and group B's period from
+// the week before. A run's pay date is the first 2nd/17th at least
+// PAY_RUN_MIN_LAG_DAYS after group A's period ends. PAY_RUN_OVERRIDES covers
+// holidays and one-offs. Keys are the Thursday the group-A period starts.
 export const PAY_RUN_CUTOVER_A_START = '2026-10-29';
-export const PAY_RUN_DEFAULT_LAG_DAYS = 7;
-export const PAY_RUN_DATES: Record<string, string> = {
-  '2026-10-29': '2026-11-17', // A Oct 29–Nov 11 · B Oct 22–Nov 4
-  '2026-11-12': '2026-12-02', // A Nov 12–25   · B Nov 5–18
-  '2026-11-26': '2026-12-17', // A Nov 26–Dec 9 · B Nov 19–Dec 2
-  '2026-12-10': '2027-01-05', // A Dec 10–23   · B Dec 3–16
+export const PAY_RUN_MIN_LAG_DAYS = 6;
+export const PAY_RUN_OVERRIDES: Record<string, string> = {
+  '2026-12-10': '2027-01-05', // A Dec 10–23 · B Dec 3–16 (Jan 2 is a Saturday after the holiday)
 };
 
 const MS_DAY = 86_400_000;
@@ -58,6 +56,14 @@ export interface PayPeriod {
   payDate: string; // the Friday this period is paid (end + 9 days)
 }
 
+// First 2nd/17th on or after the given day; a Saturday/Sunday moves to Monday.
+function semiMonthlyPayDate(onOrAfter: string): string {
+  const [y, m, d] = onOrAfter.split('-').map(Number);
+  const cand = d <= 2 ? Date.UTC(y, m - 1, 2) : d <= 17 ? Date.UTC(y, m - 1, 17) : Date.UTC(y, m, 2);
+  const dow = new Date(cand).getUTCDay();
+  return fromUtc(cand + (dow === 6 ? 2 : dow === 0 ? 1 : 0) * MS_DAY);
+}
+
 function build(group: PayGroup, index: number): PayPeriod {
   const start = addDays(anchorFor(group), index * PAY_PERIOD_DAYS);
   const end = addDays(start, PAY_PERIOD_DAYS - 1);
@@ -66,7 +72,7 @@ function build(group: PayGroup, index: number): PayPeriod {
   const runAStart = group === 'B' ? addDays(start, GROUP_B_OFFSET_DAYS) : start;
   if (runAStart >= PAY_RUN_CUTOVER_A_START) {
     const aEnd = addDays(runAStart, PAY_PERIOD_DAYS - 1);
-    return { group, index, start, end, payDate: PAY_RUN_DATES[runAStart] ?? addDays(aEnd, PAY_RUN_DEFAULT_LAG_DAYS) };
+    return { group, index, start, end, payDate: PAY_RUN_OVERRIDES[runAStart] ?? semiMonthlyPayDate(addDays(aEnd, PAY_RUN_MIN_LAG_DAYS)) };
   }
   return { group, index, start, end, payDate: addDays(end, PAY_DATE_LAG_DAYS) };
 }
