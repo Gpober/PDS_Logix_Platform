@@ -24,6 +24,7 @@
 //                            since this warehouse holds a single company)
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { cache } from 'react';
 
 const URL = process.env.PDS_BOOKS_SUPABASE_URL;
 const KEY = process.env.PDS_BOOKS_SUPABASE_KEY;
@@ -146,14 +147,23 @@ function dayBefore(d: string): string {
 
 // Page through a filtered select (Supabase caps a response at 1000 rows).
 async function fetchAll(build: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: unknown }>): Promise<RawLine[]> {
+  // Pages are fetched several at a time instead of one after another: a year of
+  // ledger lines is dozens of pages, and a serial walk made every tab slow.
   const page = 1000;
+  const batch = 8;
   const out: RawLine[] = [];
-  for (let i = 0; ; i += page) {
-    const { data, error } = await build(i, i + page - 1);
-    if (error) throw new Error((error as { message?: string })?.message ?? 'query failed');
-    const rows = (data ?? []) as RawLine[];
-    out.push(...rows);
-    if (rows.length < page) break;
+  for (let start = 0; ; start += batch * page) {
+    const results = await Promise.all(
+      Array.from({ length: batch }, (_, k) => build(start + k * page, start + k * page + page - 1)),
+    );
+    let done = false;
+    for (const { data, error } of results) {
+      if (error) throw new Error((error as { message?: string })?.message ?? 'query failed');
+      const rows = (data ?? []) as RawLine[];
+      out.push(...rows);
+      if (rows.length < page) { done = true; break; }
+    }
+    if (done) break;
   }
   return out;
 }
@@ -166,7 +176,8 @@ function scoped(q: any): any {
 }
 
 // Pull the P&L-relevant lines (income + expense sections) for a window.
-async function fetchPLLines(from: string, to: string): Promise<RawLine[]> {
+// Memoized per request, so the overview's several readers share one download.
+const fetchPLLines = cache(async function fetchPLLines(from: string, to: string): Promise<RawLine[]> {
   return fetchAll((lo, hi) =>
     scoped(
       db()
@@ -177,7 +188,7 @@ async function fetchPLLines(from: string, to: string): Promise<RawLine[]> {
       .lte('date', to)
       .range(lo, hi),
   );
-}
+});
 
 // The latest month that actually has ledger activity — so an empty current month
 // never reports a misleading all-zero P&L.
@@ -518,7 +529,15 @@ export async function getFinancialsTrend(
 // marked paid. Where they differ, the ledger is the number to trust.
 export interface LedgerControl { receivable: number; payable: number }
 
-export async function getLedgerControl(): Promise<LedgerControl> {
+export const getLedgerControl = cache(async function getLedgerControl(): Promise<LedgerControl> {
+  // One round trip: the database sums A/R and A/P (skipping non-posting entries)
+  // instead of this page downloading every receivable and payable line since 2018.
+  const { data, error } = await db().rpc('ledger_control_v1', { p_org_id: ORG_ID ?? null });
+  if (!error && data) {
+    const d = data as { receivable?: number | string; payable?: number | string };
+    return { receivable: round2(num(d.receivable)), payable: round2(num(d.payable)) };
+  }
+  // Fallback: the original line-by-line sum, if the function is unavailable.
   const sum = async (accountType: string, sign: 1 | -1) => {
     const lines = await fetchAll((lo, hi) =>
       scoped(db().from('journal_entry_lines').select('entry_number,customer,account_type,debit,credit,posting,type'))
@@ -529,7 +548,7 @@ export async function getLedgerControl(): Promise<LedgerControl> {
   };
   const [receivable, payable] = await Promise.all([sum('Accounts Receivable', 1), sum('Accounts Payable', -1)]);
   return { receivable, payable };
-}
+});
 
 async function cashPosition(): Promise<{ receivables: { total: number; pastDue: number }; payables: { total: number }; asOf: string }> {
   const now = new Date();
