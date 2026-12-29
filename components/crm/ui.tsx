@@ -4,21 +4,28 @@ export function CrmHeader({
   title,
   newHref,
   newLabel,
+  extra,
 }: {
   title: string;
   newHref?: string;
   newLabel?: string;
+  extra?: React.ReactNode;
 }) {
   return (
     <div className="mb-6 flex flex-col items-center gap-3 text-center">
       <h1 className="font-display text-3xl">{title}</h1>
-      {newHref && (
-        <Link
-          href={newHref}
-          className="rounded-full bg-tulip px-4 py-2 text-sm text-ivory transition-colors hover:bg-tulip-dark"
-        >
-          {newLabel ?? 'New'}
-        </Link>
+      {(newHref || extra) && (
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {newHref && (
+            <Link
+              href={newHref}
+              className="rounded-full bg-tulip px-4 py-2 text-sm text-ivory transition-colors hover:bg-tulip-dark"
+            >
+              {newLabel ?? 'New'}
+            </Link>
+          )}
+          {extra}
+        </div>
       )}
     </div>
   );

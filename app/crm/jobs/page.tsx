@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ExportButton } from '@/components/crm/ExportButton';
 import { listJobs } from '@/lib/crm/data';
 import {
   JOB_STATUSES,
@@ -25,7 +26,7 @@ export default async function JobsPage({
 
   return (
     <div className="mx-auto max-w-5xl">
-      <CrmHeader title="Jobs" newHref="/crm/jobs/new" newLabel="New job" />
+      <CrmHeader title="Jobs" newHref="/crm/jobs/new" newLabel="New job" extra={<ExportButton rows={jobs as unknown as Record<string, unknown>[]} fileName="PDS jobs" />} />
 
       <div className="mb-4 flex flex-wrap gap-2">
         <Link

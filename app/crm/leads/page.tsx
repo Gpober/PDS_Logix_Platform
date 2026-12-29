@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ExportButton } from '@/components/crm/ExportButton';
 import { listLeads } from '@/lib/crm/data';
 import { deleteLead } from '@/lib/crm/actions';
 import { formatDate } from '@/lib/format';
@@ -23,7 +24,7 @@ export default async function LeadsPage() {
   const leads = await listLeads();
   return (
     <div className="mx-auto max-w-6xl">
-      <CrmHeader title="Leads" />
+      <CrmHeader title="Leads" extra={<ExportButton rows={leads as unknown as Record<string, unknown>[]} fileName="PDS leads" />} />
       {leads.length === 0 ? (
         <Empty>No inbound leads yet.</Empty>
       ) : (

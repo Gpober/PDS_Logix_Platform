@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ExportButton } from '@/components/crm/ExportButton';
 import { listStaffBrowse, staffPositions, type StaffSort } from '@/lib/crm/data';
 import { CrmHeader, Table, Th, Td, Empty } from '@/components/crm/ui';
 import { StaffToolbar } from '@/components/crm/StaffToolbar';
@@ -25,7 +26,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="mx-auto max-w-5xl">
-      <CrmHeader title="Team" newHref="/crm/staff/new" newLabel="New team member" />
+      <CrmHeader title="Team" newHref="/crm/staff/new" newLabel="New team member" extra={<ExportButton rows={staff.map((p) => ({ Name: p.name, Title: p.title ?? '', Email: p.email ?? '', Phone: p.phone ?? '', Active: p.is_active ? 'Yes' : 'No', 'Pay group': p.payroll_group ?? '' }))} raw fileName="PDS team" />} />
       <p className="-mt-3 mb-4 text-center text-sm text-stone">
         {staff.length} {staff.length === 1 ? 'person' : 'people'}{hasFilters ? ' matching filters' : ''}
       </p>

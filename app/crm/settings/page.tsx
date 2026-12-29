@@ -18,7 +18,9 @@ export default async function SettingsPage() {
     <div className="mx-auto max-w-3xl space-y-6">
       <CrmHeader title="Settings" />
 
-      <p className="-mt-3 text-center text-sm text-stone">Connect the outside accounts PDS runs on. Each one is set up once.</p>
+      <p className="-mt-3 text-center text-sm text-stone">Connect the outside accounts PDS runs on. Each one is set up once.{' '}
+        <a href="/crm/welcome" className="text-tulip hover:underline">See the setup checklist</a>.
+      </p>
 
       <section className="rounded-2xl border border-line bg-white p-6">
         <h2 className="mb-4 text-center font-display text-xl">AI connectors</h2>
