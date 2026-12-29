@@ -6,14 +6,14 @@ import {
   getCashFreshness,
 } from '@/lib/integrations/pdsbooks';
 import Link from 'next/link';
-import { detailHref, monthEnd, PNL_TYPES } from '@/lib/crm/finLinks';
+import { detailHref, PNL_TYPES } from '@/lib/crm/finLinks';
 import { resolveFinPeriod } from '@/lib/crm/finPeriod';
 import { Empty } from '@/components/crm/ui';
 import { BooksNote, Kpi, PeriodChips, StatRow, usd, usd2, pct } from '@/components/crm/FinReport';
 
 export const dynamic = 'force-dynamic';
 
-const mLabel = (ym: string) => new Date(`${ym}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
+const mLabel = (isoFrom: string) => new Date(`${isoFrom.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
 
 export default async function FinancialsOverview({ searchParams }: { searchParams: Promise<{ period?: string }> }) {
   const { key, from, to, label } = resolveFinPeriod((await searchParams).period);
@@ -97,13 +97,13 @@ export default async function FinancialsOverview({ searchParams }: { searchParam
           <div className="space-y-2">
             {periods.map((p) => (
               <div key={p.period} className="flex items-center gap-3">
-                <span className="w-10 shrink-0 text-xs text-stone">{mLabel(p.period)}</span>
-                <Link href={detailHref({ types: ['Income'], title: `Income — ${p.period}`, from: `${p.period}-01`, to: monthEnd(p.period), norm: 'credit', back: 'overview', period: key })} title="See the entries behind this number" className="h-5 flex-1 overflow-hidden rounded bg-ivory">
+                <span className="w-10 shrink-0 text-xs text-stone">{mLabel(p.from)}</span>
+                <Link href={detailHref({ types: ['Income'], title: `Income — ${p.period}`, from: p.from, to: p.to, norm: 'credit', back: 'overview', period: key })} title="See the entries behind this number" className="h-5 flex-1 overflow-hidden rounded bg-ivory">
                   <div className="flex h-full items-center justify-end rounded bg-tulip px-2" style={{ width: `${Math.max(3, Math.round((p.revenue / maxRev) * 100))}%` }}>
                     <span className="text-[10px] font-medium text-ivory">{usd(p.revenue)}</span>
                   </div>
                 </Link>
-                <Link href={detailHref({ types: PNL_TYPES, title: `Every income and expense account — ${p.period}`, from: `${p.period}-01`, to: monthEnd(p.period), norm: 'credit', back: 'overview', period: key })} title="See the entries behind this number" className={'w-24 shrink-0 text-right text-xs tabular-nums underline decoration-dotted underline-offset-4 ' + (p.netIncome < 0 ? 'text-[#B91C1C]' : 'text-[#3E9B4F]')}>
+                <Link href={detailHref({ types: PNL_TYPES, title: `Every income and expense account — ${p.period}`, from: p.from, to: p.to, norm: 'credit', back: 'overview', period: key })} title="See the entries behind this number" className={'w-24 shrink-0 text-right text-xs tabular-nums underline decoration-dotted underline-offset-4 ' + (p.netIncome < 0 ? 'text-[#B91C1C]' : 'text-[#3E9B4F]')}>
                   {p.netIncome < 0 ? '−' : '+'}{usd(Math.abs(p.netIncome))}
                 </Link>
               </div>
