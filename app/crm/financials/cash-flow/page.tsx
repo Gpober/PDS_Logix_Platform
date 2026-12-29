@@ -30,7 +30,7 @@ export default async function CashFlowStatementPage({ searchParams }: { searchPa
   return (
     <div className="space-y-6">
       <PeriodChips basePath="/crm/financials/cash-flow" current={key} />
-      <p className="text-center text-xs text-stone">Statement of Cash Flows — {label} · direct/offset method (reconciles to QuickBooks).</p>
+      <p className="text-center text-xs text-stone">Statement of Cash Flows — {label} · direct/offset method, from the I AM CFO books.</p>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Kpi label="Operating" value={usd(d.operating)} bad={d.operating < 0} />

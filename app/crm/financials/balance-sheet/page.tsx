@@ -1,4 +1,5 @@
 import { getBalanceSheet } from '@/lib/integrations/pdsbooks';
+import Link from 'next/link';
 import { ExportButton } from '@/components/crm/ExportButton';
 import { Empty } from '@/components/crm/ui';
 import { AccountSection, BooksNote, Kpi, StatRow, usd, usd2 } from '@/components/crm/FinReport';
@@ -13,6 +14,7 @@ export default async function BalanceSheetPage() {
   if (res.status === 'error') return <Empty>Couldn’t read the balance sheet: {res.message}</Empty>;
 
   const d = res.data;
+  const drill = (account: string) => `/crm/financials/account?${new URLSearchParams({ account, to: d.asOf, back: 'balance-sheet' })}`;
   const totalLiabEquity = Math.round((d.totalLiabilities + d.totalEquity) * 100) / 100;
   const balanced = Math.abs(totalLiabEquity - d.totalAssets) < 1;
 
@@ -20,7 +22,7 @@ export default async function BalanceSheetPage() {
     <div className="space-y-6">
       <p className="text-center text-sm text-stone">As of {fdate(d.asOf)}</p>
       <p className="mx-auto max-w-2xl text-center text-xs text-stone">
-        This is the book balance from the QuickBooks ledger. Bank lines show what the books say, which can differ from
+        This is the book balance from the I AM CFO ledger. Bank lines show what the books say, which can differ from
         the bank until the accounts are reconciled; a negative bank line means the books need attention, not that the
         account is overdrawn.
       </p>
@@ -41,8 +43,8 @@ export default async function BalanceSheetPage() {
         <Kpi label="Total equity" value={usd(d.totalEquity)} />
       </div>
 
-      <AccountSection title="Assets" lines={d.assets} total={d.totalAssets} />
-      <AccountSection title="Liabilities" lines={d.liabilities} total={d.totalLiabilities} />
+      <AccountSection title="Assets" lines={d.assets} total={d.totalAssets} hrefFor={drill} />
+      <AccountSection title="Liabilities" lines={d.liabilities} total={d.totalLiabilities} hrefFor={drill} />
 
       <div className="rounded-2xl border border-line bg-white p-5">
         <div className="mb-2 flex items-center justify-between">
@@ -50,7 +52,12 @@ export default async function BalanceSheetPage() {
           <span className="font-display text-lg tabular-nums text-ink">{usd2(d.totalEquity)}</span>
         </div>
         <div className="space-y-1 border-t border-line pt-2 text-sm">
-          {d.equity.map((l) => <StatRow key={l.account} label={l.account} value={usd2(l.amount)} muted />)}
+          {d.equity.map((l) => (
+            <Link key={l.account} href={drill(l.account)} title="See the entries behind this number" className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-0.5 text-stone transition-colors hover:bg-blush/60 hover:text-ink">
+              <span>{l.account}</span>
+              <span className="tabular-nums underline decoration-dotted underline-offset-4">{usd2(l.amount)}</span>
+            </Link>
+          ))}
           <StatRow label={`Earnings from before ${d.asOf.slice(0, 4)}, not yet closed to Retained Earnings`} value={usd2(d.priorYearsIncome)} muted />
           <StatRow label={`Net income, ${d.asOf.slice(0, 4)} to date`} value={usd2(d.yearToDateIncome)} muted />
         </div>

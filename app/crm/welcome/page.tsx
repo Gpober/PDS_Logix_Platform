@@ -12,6 +12,7 @@ const TOUR = [
   { href: '/crm/pay', title: 'Pay', text: 'Hours, units and what each person earned for the pay period.' },
   { href: '/crm/financials', title: 'Financials', text: 'Profit and loss, balance sheet, receivables, payables and cash flow.' },
   { href: '/crm/recruiting', title: 'Recruiting', text: 'Candidates, the stage each one is at, and your notes.' },
+  { href: '/crm/mailbox', title: 'Mailbox and Documents', text: 'The business mailbox and its Drive files, searchable in one place.' },
   { href: '/crm/social', title: 'Social media', text: 'A posting calendar, scheduling and results.' },
 ];
 

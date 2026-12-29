@@ -10,22 +10,40 @@ export default async function ApPage() {
   if (res.status === 'not_configured') return <BooksNote />;
   if (res.status === 'error') return <Empty>Couldn’t read payables: {res.message}</Empty>;
 
-  const { rows, totals } = res.data;
+  const { rows, totals, ledgerBalance, billCount, oldestBill, newestBill } = res.data;
+  // The ledger is what the balance sheet and the monthly packet report. When
+  // QuickBooks' open-bill list disagrees with it, say so and lead with the ledger.
+  const differs = ledgerBalance !== null && Math.abs(ledgerBalance - totals.total) >= 1;
+  const owed = ledgerBalance ?? totals.total;
+  const fdate = (d: string | null) => (d ? new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : '');
 
   return (
     <div className="space-y-6">
-      <p className="text-center text-sm text-stone">Accounts payable — what we owe, by age (as of today)</p>
+      <p className="text-center text-sm text-stone">Accounts payable: what the books carry today</p>
 
       <div className="flex justify-center"><ExportButton raw fileName="PDS payables aging" sheet="Payables" rows={rows.map((r) => ({ Vendor: r.vendor, Current: r.current, '31-60': r.d31_60, '61-90': r.d61_90, '90+': r.d90_plus, Total: r.total }))} /></div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        <Kpi label="Total owed" value={usd(totals.total)} />
-        <Kpi label="Current" value={usd(totals.current)} />
+        <Kpi label={differs ? 'Owed per the books' : 'Total owed'} value={usd(owed)} sub={differs ? 'matches the balance sheet' : undefined} />
+        <Kpi label={differs ? 'Open bills, current' : 'Current'} value={usd(totals.current)} />
         <Kpi label="31–60" value={usd(totals.d31_60)} />
         <Kpi label="61–90" value={usd(totals.d61_90)} />
         <Kpi label="90+" value={usd(totals.d90_plus)} bad={totals.d90_plus > 0} />
       </div>
 
-      {rows.length === 0 ? <Empty>No open payables.</Empty> : (
+      {differs && (
+        <div className="rounded-2xl border border-[#FBBF24]/50 bg-[#FBBF24]/10 p-5 text-center text-sm text-ink">
+          <p className="font-medium">
+            The books carry {usd2(owed)} in payables. The list below is {billCount} old bill{billCount === 1 ? '' : 's'} left over from QuickBooks, totaling {usd2(totals.total)}.
+          </p>
+          <p className="mx-auto mt-1 max-w-2xl text-stone">
+            Those bills are dated {fdate(oldestBill)} to {fdate(newestBill)}, from before the books moved to I AM CFO. Their balance was cleared in the
+            ledger, but the bills were never marked paid in QuickBooks, so its last export still lists them. The balance sheet and the monthly packet
+            use the ledger figure. Nothing on this list is money owed today.
+          </p>
+        </div>
+      )}
+
+      {rows.length === 0 ? <Empty>No open payables.</Empty> : differs && owed === 0 ? null : (
         <div className="overflow-x-auto rounded-2xl border border-line bg-white">
           <table className="w-full text-sm">
             <thead className="border-b border-line text-left text-xs uppercase tracking-wider text-stone">

@@ -14,5 +14,8 @@ export async function GET(req: NextRequest) {
   if (!isGoogleConfigured()) {
     return NextResponse.json({ error: 'Google isn’t configured — set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and SUPABASE_SERVICE_ROLE_KEY.' }, { status: 503 });
   }
-  return NextResponse.redirect(authUrl(req.nextUrl.origin));
+  // Only a path on this site may be the return address.
+  const to = req.nextUrl.searchParams.get('to') ?? '';
+  const returnTo = /^\/crm(\/[a-z0-9\/-]*)?$/i.test(to) ? to : undefined;
+  return NextResponse.redirect(authUrl(req.nextUrl.origin, returnTo));
 }

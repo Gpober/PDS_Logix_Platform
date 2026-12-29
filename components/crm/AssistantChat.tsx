@@ -71,6 +71,10 @@ const TOOL_LABELS: Record<string, string> = {
   balance_sheet: 'Reading the balance sheet',
   payroll: 'Adding up payroll',
   attention_check: 'Checking what needs attention',
+  mailbox: 'Reading the mailbox',
+  documents: 'Looking in Drive',
+  send_email: 'Preparing an email',
+  record_payment: 'Preparing a payment',
   recruiting: 'Reading the recruiting pipeline',
   social_media: 'Reading social media',
   schedule_social_post: 'Preparing a social post',
@@ -886,6 +890,8 @@ const ACTION_TITLES: Record<string, string> = {
   create_invoice: 'Create invoice',
   create_bill: 'Create bill',
   schedule_social_post: 'Post to social media',
+  send_email: 'Send an email',
+  record_payment: 'Record a payment in the books',
   cancel_social_post: 'Cancel a scheduled post',
   update_invoice: 'Fix invoice',
   delete_invoices: 'Delete duplicate invoices',
@@ -967,6 +973,17 @@ function ActionCard({ action, onConfirm, onCancel }: { action: PendingAction; on
           <p className="text-xs text-stone">This is public once it goes out.</p>
         </div>
       )}
+      {name === 'send_email' && (
+        <div className="space-y-2 text-ink">
+          <div className="text-stone">
+            To <span className="text-ink">{Array.isArray(input.to) ? input.to.map(String).join(', ') : '—'}</span>
+            {Array.isArray(input.cc) && input.cc.length > 0 ? <> · Cc <span className="text-ink">{input.cc.map(String).join(', ')}</span></> : null}
+          </div>
+          <div className="font-medium">{String(input.subject ?? '')}</div>
+          <p className="whitespace-pre-wrap rounded-lg border border-line bg-ivory p-3">{String(input.body ?? '')}</p>
+          <p className="text-xs text-stone">Goes out from the connected business mailbox. It can’t be unsent.</p>
+        </div>
+      )}
       {name === 'cancel_social_post' && (
         <div className="space-y-2 text-ink">
           <div className="text-stone">{input.scheduled_for ? `Was due ${String(input.scheduled_for)}` : 'Scheduled post'}</div>
@@ -980,7 +997,33 @@ function ActionCard({ action, onConfirm, onCancel }: { action: PendingAction; on
           <p className="text-xs text-stone">Creates the invoice from the job’s client + price. Saved in QBO, not emailed.</p>
         </div>
       )}
-      {(name === 'create_invoice' || name === 'create_bill') && (
+      {name === 'record_payment' && (
+        <div className="space-y-1 text-ink">
+          <div className="text-stone">Received {String(input.date ?? '')}{input.bank_account ? ` into ${String(input.bank_account)}` : ''}{input.reference ? ` · ref ${String(input.reference)}` : ''}</div>
+          <ul className="list-disc pl-5">
+            {(Array.isArray(input.invoices) ? (input.invoices as Record<string, unknown>[]) : []).map((i, k) => (
+              <li key={k}>Invoice {String(i.number ?? '?')}: {i.amount != null ? usd(Number(i.amount)) : 'full balance'}</li>
+            ))}
+          </ul>
+          <p className="text-xs text-stone">Posts to the I AM CFO books and closes the invoices.</p>
+        </div>
+      )}
+      {name === 'create_invoice' && Array.isArray(input.lines) && (
+        <div className="space-y-1 text-ink">
+          <div><span className="text-stone">Bill to:</span> {String(input.customer ?? '—')}{input.location ? ` · ${String(input.location)}` : ''}</div>
+          <div className="text-stone">Dated {String(input.date ?? '')}{input.due_date ? ` · due ${String(input.due_date)}` : ''}{input.number ? ` · no. ${String(input.number)}` : ''}</div>
+          <ul className="list-disc pl-5">
+            {(input.lines as Record<string, unknown>[]).map((l, k) => (
+              <li key={k}>
+                {String(l.product ?? l.description ?? l.account ?? 'Line')}
+                {l.qty != null && l.rate != null ? `: ${String(l.qty)} × ${usd(Number(l.rate))} = ${usd(Number(l.qty) * Number(l.rate))}` : l.amount != null ? `: ${usd(Number(l.amount))}` : ''}
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-stone">Posts to the I AM CFO books. It is recorded, not emailed.</p>
+        </div>
+      )}
+      {((name === 'create_invoice' && !Array.isArray(input.lines)) || name === 'create_bill') && (
         <div className="space-y-1 text-ink">
           <div className="flex flex-wrap gap-x-6 gap-y-1">
             <span>

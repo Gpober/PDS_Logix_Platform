@@ -14,6 +14,11 @@ export const GOOGLE_SCOPES = [
   // before the report can send. sendMail says so plainly rather than failing
   // with a bare 403.
   'https://www.googleapis.com/auth/gmail.send',
+  // Reading the connected mailbox (Mailbox page, Zordon) and browsing the
+  // connected Drive (Documents page). Both are read-only: nothing in the
+  // mailbox or Drive is changed or deleted through them.
+  'https://www.googleapis.com/auth/gmail.readonly',
+  'https://www.googleapis.com/auth/drive.readonly',
   'openid',
   'email',
 ];
@@ -34,8 +39,14 @@ function baseClient(origin?: string): OAuth2Client {
   );
 }
 
-export function authUrl(origin: string): string {
-  return baseClient(origin).generateAuthUrl({ access_type: 'offline', prompt: 'consent', scope: GOOGLE_SCOPES });
+/** `state` carries where to send the person afterwards (a path on this site). */
+export function authUrl(origin: string, returnTo?: string): string {
+  return baseClient(origin).generateAuthUrl({
+    access_type: 'offline',
+    prompt: 'consent',
+    scope: GOOGLE_SCOPES,
+    ...(returnTo ? { state: returnTo } : {}),
+  });
 }
 
 export async function exchangeAndStore(origin: string, code: string): Promise<void> {
@@ -84,11 +95,30 @@ export async function getAuthedClient(): Promise<OAuth2Client | null> {
   return client;
 }
 
-export async function googleStatus(): Promise<{ configured: boolean; connected: boolean; email: string | null }> {
-  if (!isGoogleConfigured()) return { configured: false, connected: false, email: null };
-  const { data } = await createServiceSupabase().from('google_connections').select('google_email, refresh_token').eq('id', 'singleton').maybeSingle();
-  const row = data as { google_email: string | null; refresh_token: string | null } | null;
-  return { configured: true, connected: Boolean(row?.refresh_token), email: row?.google_email ?? null };
+export interface GoogleStatus {
+  configured: boolean;
+  connected: boolean;
+  email: string | null;
+  canReadMail: boolean;
+  canSendMail: boolean;
+  canReadDrive: boolean;
+}
+
+export async function googleStatus(): Promise<GoogleStatus> {
+  const off = { configured: false, connected: false, email: null, canReadMail: false, canSendMail: false, canReadDrive: false };
+  if (!isGoogleConfigured()) return off;
+  const { data } = await createServiceSupabase().from('google_connections').select('google_email, refresh_token, scope').eq('id', 'singleton').maybeSingle();
+  const row = data as { google_email: string | null; refresh_token: string | null; scope: string | null } | null;
+  const connected = Boolean(row?.refresh_token);
+  const has = (s: string) => connected && (row?.scope ?? '').split(/\s+/).includes(`https://www.googleapis.com/auth/${s}`);
+  return {
+    configured: true,
+    connected,
+    email: row?.google_email ?? null,
+    canReadMail: has('gmail.readonly'),
+    canSendMail: has('gmail.send'),
+    canReadDrive: has('drive.readonly'),
+  };
 }
 
 export async function disconnectGoogle(): Promise<void> {

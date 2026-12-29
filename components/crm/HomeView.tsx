@@ -143,9 +143,10 @@ export function HomeView({ data, first, greeting, isOwner }: { data: HomeData; f
           href="/crm/financials"
         />
         <Tile
-          label="Cash on hand"
+          label="Cash per the books"
           value={b.cash !== null ? usdShort(b.cash) : '—'}
-          sub={b.apTotal !== null ? `${usdShort(b.apTotal)} owed to vendors` : undefined}
+          sub={b.cash !== null && b.cash < 0 ? 'Bank accounts need reconciling' : b.apTotal !== null ? `${usdShort(b.apTotal)} owed to vendors` : undefined}
+          tone={b.cash !== null && b.cash < 0 ? 'bad' : undefined}
           href="/crm/cashflow"
         />
         <Tile

@@ -19,6 +19,10 @@ const groups = [
     { href: '/crm/contacts', label: 'Contacts' },
     { href: '/crm/leads', label: 'Leads' },
   ] },
+  { key: 'office', label: 'Office', items: [
+    { href: '/crm/mailbox', label: 'Mailbox' },
+    { href: '/crm/documents', label: 'Documents' },
+  ] },
   { key: 'marketing', label: 'Marketing', items: [
     { href: '/crm/social', label: 'Social Media' },
   ] },

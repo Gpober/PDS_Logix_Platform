@@ -10,13 +10,15 @@ export default async function ArPage() {
   if (res.status === 'not_configured') return <BooksNote />;
   if (res.status === 'error') return <Empty>Couldn’t read receivables: {res.message}</Empty>;
 
-  const { rows, totals } = res.data;
+  const { rows, totals, ledgerBalance, invoices } = res.data;
+  const fd = (d: string | null) => (d ? new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '');
+  const differs = ledgerBalance !== null && Math.abs(ledgerBalance - totals.total) >= 1;
 
   return (
     <div className="space-y-6">
-      <p className="text-center text-sm text-stone">Accounts receivable — who owes us, by age (as of today)</p>
+      <p className="text-center text-sm text-stone">Accounts receivable: unpaid invoices in the I AM CFO books, as of today</p>
 
-      <div className="flex justify-center"><ExportButton raw fileName="PDS receivables aging" sheet="Receivables" rows={rows.map((r) => ({ Client: r.customer, Current: r.current, '31-60': r.d31_60, '61-90': r.d61_90, '90+': r.d90_plus, Total: r.total }))} /></div>
+      <div className="flex justify-center"><ExportButton raw fileName="PDS open invoices" sheet="Open invoices" rows={invoices.map((i) => ({ Invoice: i.number, Customer: i.customer, Location: i.location ?? '', Dated: i.date, Due: i.due ?? '', 'Days late': i.daysPastDue, Total: i.total, Balance: i.balance }))} /></div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         <Kpi label="Total open" value={usd(totals.total)} />
         <Kpi label="Current" value={usd(totals.current)} />
@@ -24,6 +26,12 @@ export default async function ArPage() {
         <Kpi label="61–90" value={usd(totals.d61_90)} />
         <Kpi label="90+" value={usd(totals.d90_plus)} bad={totals.d90_plus > 0} />
       </div>
+
+      {differs && ledgerBalance !== null && (
+        <div className="rounded-2xl border border-[#FBBF24]/50 bg-[#FBBF24]/10 p-5 text-center text-sm text-ink">
+          Open invoices total {usd2(totals.total)}, but the ledger carries {usd2(ledgerBalance)} in receivables: a difference of {usd2(totals.total - ledgerBalance)} that needs looking at.
+        </div>
+      )}
 
       {rows.length === 0 ? <Empty>No open receivables.</Empty> : (
         <div className="overflow-x-auto rounded-2xl border border-line bg-white">
@@ -52,6 +60,42 @@ export default async function ArPage() {
               </tr>
             </tbody>
           </table>
+        </div>
+      )}
+
+      {invoices.length > 0 && (
+        <div>
+          <h3 className="mb-3 text-center font-display text-lg">Open invoices</h3>
+          <div className="overflow-x-auto rounded-2xl border border-line bg-white">
+            <table className="w-full text-sm">
+              <thead className="border-b border-line text-xs text-stone">
+                <tr>
+                  <th className="px-4 py-3 text-center font-medium">Invoice</th>
+                  <th className="px-4 py-3 text-center font-medium">Customer</th>
+                  <th className="px-4 py-3 text-center font-medium">Dated</th>
+                  <th className="px-4 py-3 text-center font-medium">Due</th>
+                  <th className="px-4 py-3 text-center font-medium">Days late</th>
+                  <th className="px-4 py-3 text-center font-medium">Balance</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {invoices.map((i) => (
+                  <tr key={i.number} className="hover:bg-blush/30">
+                    <td className="px-4 py-2.5 text-center text-ink">{i.number}</td>
+                    <td className="px-4 py-2.5 text-ink">
+                      {i.customer}
+                      {i.location && !i.customer.includes(i.location) ? <span className="block text-xs text-stone">{i.location}</span> : null}
+                      {i.source === 'qbo_migration' ? <span className="block text-xs text-stone">Carried over from QuickBooks</span> : null}
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-2.5 text-center text-stone">{fd(i.date)}</td>
+                    <td className="whitespace-nowrap px-4 py-2.5 text-center text-stone">{fd(i.due)}</td>
+                    <td className={'px-4 py-2.5 text-center tabular-nums ' + (i.daysPastDue > 0 ? 'text-[#F87171]' : 'text-stone')}>{i.daysPastDue > 0 ? i.daysPastDue : 'Not due'}</td>
+                    <td className="whitespace-nowrap px-4 py-2.5 text-right font-medium tabular-nums text-ink">{usd2(i.balance)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>

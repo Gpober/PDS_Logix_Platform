@@ -510,10 +510,31 @@ export async function getFinancialsTrend(
 
 // Point-in-time A/R total + past due and A/P total, plus the warehouse's latest
 // ledger date. Shared by getCompanyFinancials.
+// What the LEDGER carries for receivables and payables: the balance of the A/R
+// and A/P accounts across all posting lines. This is the figure the balance
+// sheet and the monthly packets report. The aging lists (open invoices and open
+// bills as QuickBooks tracks them) are a separate record and can drift from it,
+// for example when old bills were cleared by journal entry instead of being
+// marked paid. Where they differ, the ledger is the number to trust.
+export interface LedgerControl { receivable: number; payable: number }
+
+export async function getLedgerControl(): Promise<LedgerControl> {
+  const sum = async (accountType: string, sign: 1 | -1) => {
+    const lines = await fetchAll((lo, hi) =>
+      scoped(db().from('journal_entry_lines').select('entry_number,customer,account_type,debit,credit,posting,type'))
+        .eq('account_type', accountType)
+        .range(lo, hi),
+    );
+    return round2(filterPosting(lines).reduce((t, l) => t + sign * (num(l.debit) - num(l.credit)), 0));
+  };
+  const [receivable, payable] = await Promise.all([sum('Accounts Receivable', 1), sum('Accounts Payable', -1)]);
+  return { receivable, payable };
+}
+
 async function cashPosition(): Promise<{ receivables: { total: number; pastDue: number }; payables: { total: number }; asOf: string }> {
   const now = new Date();
   const [{ data: ar }, { data: ap }, { data: latest }] = await Promise.all([
-    scoped(db().from('ar_aging_detail').select('open_balance,due_date')).gt('open_balance', 0),
+    getOpenInvoices().then((r) => ({ data: r.status === 'ok' ? r.data.invoices.map((i) => ({ open_balance: i.balance, due_date: i.daysPastDue > 0 ? '1970-01-01' : null })) : [] })),
     scoped(db().from('ap_aging').select('open_balance')).gt('open_balance', 0),
     scoped(db().from('journal_entry_lines').select('date')).order('date', { ascending: false }).limit(1).maybeSingle(),
   ]);
@@ -523,10 +544,15 @@ async function cashPosition(): Promise<{ receivables: { total: number; pastDue: 
     total += b;
     if (r.due_date && new Date(r.due_date) < now) pastDue += b;
   }
-  const payTotal = ((ap ?? []) as { open_balance: number }[]).reduce((s, r) => s + num(r.open_balance), 0);
+  // Payables come from the ledger, not the open-bills list: old bills cleared by
+  // journal entry still sit in that list and would overstate what is owed.
+  void ap;
+  const control = await getLedgerControl().catch(() => null);
+  const openBills = ((ap ?? []) as { open_balance: number }[]).reduce((s, r) => s + num(r.open_balance), 0);
   return {
-    receivables: { total: round2(total), pastDue: round2(pastDue) },
-    payables: { total: round2(payTotal) },
+    // Same rule for receivables: the ledger balance is what the books carry.
+    receivables: { total: control ? control.receivable : round2(total), pastDue: round2(pastDue) },
+    payables: { total: control ? control.payable : round2(openBills) },
     asOf: (latest as { date?: string } | null)?.date ?? '',
   };
 }
@@ -542,46 +568,33 @@ export interface AgingRow {
 
 // A/R aging by customer, sub-customers rolled up to their parent ("Parent:Sub" →
 // "Parent"), bucketed by days past the due date — the accounts-receivable view.
-export async function getArAging(): Promise<BooksResult<{ rows: AgingRow[]; totals: Omit<AgingRow, 'customer'>; asOf: string }>> {
+export async function getArAging(): Promise<BooksResult<{ rows: AgingRow[]; totals: Omit<AgingRow, 'customer'>; asOf: string; ledgerBalance: number | null; invoices: OpenInvoice[] }>> {
   if (!booksConfigured()) return { status: 'not_configured' };
   try {
-    const data = await fetchAll((lo, hi) =>
-      scoped(db().from('ar_aging_detail').select('customer,due_date,open_balance'))
-        .gt('open_balance', 0)
-        .range(lo, hi),
-    ) as unknown as { customer: string | null; due_date: string | null; open_balance: number }[];
-
-    const now = Date.now();
+    // The books' own list of unpaid invoices, not QuickBooks' frozen export.
+    const open = await getOpenInvoices();
+    if (open.status !== 'ok') return open.status === 'error' ? { status: 'error', message: open.message } : { status: 'not_configured' };
     const map = new Map<string, AgingRow>();
-    for (const r of data) {
-      const parent = (r.customer ?? 'Not specified').split(':')[0].trim() || 'Not specified';
+    for (const inv of open.data.invoices) {
+      const parent = (inv.customer || 'Not specified').split(':')[0].trim() || 'Not specified';
       const row = map.get(parent) ?? { customer: parent, current: 0, d31_60: 0, d61_90: 0, d90_plus: 0, total: 0 };
-      const bal = num(r.open_balance);
-      const days = r.due_date ? Math.floor((now - new Date(r.due_date).getTime()) / 86_400_000) : 0;
-      if (days <= 30) row.current += bal;
-      else if (days <= 60) row.d31_60 += bal;
-      else if (days <= 90) row.d61_90 += bal;
-      else row.d90_plus += bal;
-      row.total += bal;
+      const days = inv.daysPastDue;
+      if (days <= 30) row.current += inv.balance;
+      else if (days <= 60) row.d31_60 += inv.balance;
+      else if (days <= 90) row.d61_90 += inv.balance;
+      else row.d90_plus += inv.balance;
+      row.total += inv.balance;
       map.set(parent, row);
     }
     const rows = [...map.values()]
-      .map((r) => ({
-        customer: r.customer,
-        current: round2(r.current), d31_60: round2(r.d31_60), d61_90: round2(r.d61_90),
-        d90_plus: round2(r.d90_plus), total: round2(r.total),
-      }))
-      .sort((a, b) => b.total - a.total);
+      .map((r) => ({ customer: r.customer, current: round2(r.current), d31_60: round2(r.d31_60), d61_90: round2(r.d61_90), d90_plus: round2(r.d90_plus), total: round2(r.total) }))
+      .sort((x, y) => y.total - x.total);
     const totals = rows.reduce(
-      (s, r) => ({
-        current: round2(s.current + r.current), d31_60: round2(s.d31_60 + r.d31_60),
-        d61_90: round2(s.d61_90 + r.d61_90), d90_plus: round2(s.d90_plus + r.d90_plus), total: round2(s.total + r.total),
-      }),
+      (t, r) => ({ current: round2(t.current + r.current), d31_60: round2(t.d31_60 + r.d31_60), d61_90: round2(t.d61_90 + r.d61_90), d90_plus: round2(t.d90_plus + r.d90_plus), total: round2(t.total + r.total) }),
       { current: 0, d31_60: 0, d61_90: 0, d90_plus: 0, total: 0 },
     );
-    const { data: latest } = await scoped(db().from('ar_aging_detail').select('updated_at'))
-      .order('updated_at', { ascending: false }).limit(1).maybeSingle();
-    return { status: 'ok', data: { rows, totals, asOf: (latest as { updated_at?: string } | null)?.updated_at ?? '' } };
+    const ledger = await getLedgerControl().then((c) => c.receivable).catch(() => null);
+    return { status: 'ok', data: { rows, totals, asOf: open.data.asOf, ledgerBalance: ledger, invoices: open.data.invoices } };
   } catch (e) {
     return { status: 'error', message: e instanceof Error ? e.message : 'Could not read receivables.' };
   }
@@ -597,7 +610,7 @@ export interface ApAgingRow {
 }
 
 // A/P aging by vendor, bucketed by days past the due date — the payables view.
-export async function getApAging(): Promise<BooksResult<{ rows: ApAgingRow[]; totals: Omit<ApAgingRow, 'vendor'>; asOf: string }>> {
+export async function getApAging(): Promise<BooksResult<{ rows: ApAgingRow[]; totals: Omit<ApAgingRow, 'vendor'>; asOf: string; ledgerBalance: number | null; billCount: number; oldestBill: string | null; newestBill: string | null }>> {
   if (!booksConfigured()) return { status: 'not_configured' };
   try {
     const data = await fetchAll((lo, hi) =>
@@ -625,7 +638,10 @@ export async function getApAging(): Promise<BooksResult<{ rows: ApAgingRow[]; to
       (s, r) => ({ current: round2(s.current + r.current), d31_60: round2(s.d31_60 + r.d31_60), d61_90: round2(s.d61_90 + r.d61_90), d90_plus: round2(s.d90_plus + r.d90_plus), total: round2(s.total + r.total) }),
       { current: 0, d31_60: 0, d61_90: 0, d90_plus: 0, total: 0 },
     );
-    return { status: 'ok', data: { rows, totals, asOf: '' } };
+    const dated = await fetchAll((lo, hi) => scoped(db().from('ap_aging').select('date')).gt('open_balance', 0).range(lo, hi)) as unknown as { date: string | null }[];
+    const dates = dated.map((d) => d.date).filter((d): d is string => Boolean(d)).sort();
+    const ledger = await getLedgerControl().then((c) => c.payable).catch(() => null);
+    return { status: 'ok', data: { rows, totals, asOf: '', ledgerBalance: ledger, billCount: dated.length, oldestBill: dates[0] ?? null, newestBill: dates[dates.length - 1] ?? null } };
   } catch (e) {
     return { status: 'error', message: e instanceof Error ? e.message : 'Could not read payables.' };
   }
@@ -890,5 +906,156 @@ export async function getCashFlowStatement(range?: { from?: string; to?: string 
     };
   } catch (e) {
     return { status: 'error', message: e instanceof Error ? e.message : 'Could not build the cash-flow statement.' };
+  }
+}
+
+
+// ---- Drill-down: the entries behind one account's number --------------------
+
+export interface AccountLine {
+  date: string;
+  type: string | null;
+  number: string | null;
+  name: string | null;
+  memo: string | null;
+  klass: string | null;
+  debit: number;
+  credit: number;
+}
+
+export interface AccountDetail {
+  account: string;
+  from: string | null;
+  to: string;
+  accountType: string | null;
+  lines: AccountLine[];      // newest first, capped
+  lineCount: number;         // every posting line in the window
+  totalDebit: number;
+  totalCredit: number;
+  net: number;               // in the account's natural direction (income and liabilities: credit minus debit)
+}
+
+const CREDIT_NORMAL = /income|revenue|liabilit|equity|payable|credit card/i;
+
+/** Every posting line for one account in a window. `from` omitted = since the start of the books. */
+export async function getAccountDetail(account: string, range: { from?: string; to: string }, cap = 500): Promise<BooksResult<AccountDetail>> {
+  if (!booksConfigured()) return { status: 'not_configured' };
+  try {
+    type Row = RawLine & { number: string | null; name: string | null; vendor: string | null; memo: string | null; class: string | null };
+    const rows = (await fetchAll((lo, hi) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let q: any = scoped(db().from('journal_entry_lines').select('entry_number,customer,vendor,name,account,account_type,debit,credit,posting,type,date,number,memo,class'))
+        .eq('account', account)
+        .lte('date', range.to);
+      if (range.from) q = q.gte('date', range.from);
+      return q.order('date', { ascending: false }).range(lo, hi);
+    })) as Row[];
+    const posting = filterPosting(rows);
+    const totalDebit = round2(posting.reduce((t, l) => t + num(l.debit), 0));
+    const totalCredit = round2(posting.reduce((t, l) => t + num(l.credit), 0));
+    const accountType = posting[0]?.account_type ?? rows[0]?.account_type ?? null;
+    const creditNormal = CREDIT_NORMAL.test(accountType ?? '');
+    return {
+      status: 'ok',
+      data: {
+        account,
+        from: range.from ?? null,
+        to: range.to,
+        accountType,
+        lineCount: posting.length,
+        totalDebit,
+        totalCredit,
+        net: round2(creditNormal ? totalCredit - totalDebit : totalDebit - totalCredit),
+        lines: posting.slice(0, cap).map((l) => ({
+          date: String(l.date ?? '').slice(0, 10),
+          type: l.type,
+          number: l.number,
+          name: l.name || l.customer || l.vendor || null,
+          memo: l.memo,
+          klass: l.class,
+          debit: num(l.debit),
+          credit: num(l.credit),
+        })),
+      },
+    };
+  } catch (e) {
+    return { status: 'error', message: e instanceof Error ? e.message : 'Could not read that account.' };
+  }
+}
+
+
+// ---- The I AM CFO ledger's own documents ------------------------------------
+// QuickBooks was retired for PDS on 2026-11-19: the I AM CFO ledger is the
+// system of record. Open invoices, single invoices, payments and new invoices
+// all go through the ledger's own functions in this same database. The
+// ar_aging_detail / ap_aging tables are QuickBooks' last export and are frozen.
+
+export interface OpenInvoice {
+  number: string;
+  customer: string;
+  location: string | null;
+  date: string;
+  due: string | null;
+  total: number;
+  balance: number;
+  daysPastDue: number;
+  source: string | null; // 'native' = entered in I AM CFO, 'qbo_migration' = carried over
+}
+
+export async function getOpenInvoices(customer?: string): Promise<BooksResult<{ asOf: string; totalOpen: number; invoices: OpenInvoice[] }>> {
+  if (!booksConfigured()) return { status: 'not_configured' };
+  try {
+    const { data, error } = await db().rpc('ledger_open_invoices_v1', { p_customer: customer?.trim() || null });
+    if (error) throw new Error(error.message);
+    const d = (data ?? {}) as { asOf?: string; totalOpen?: number; invoices?: Record<string, unknown>[] };
+    const invoices = (d.invoices ?? []).map((i) => ({
+      number: String(i.number ?? ''),
+      customer: String(i.customer ?? 'Not specified'),
+      location: (i.location as string | null) ?? null,
+      date: String(i.date ?? ''),
+      due: (i.due as string | null) ?? null,
+      total: num(i.total),
+      balance: num(i.balance),
+      daysPastDue: Math.max(0, Math.round(num(i.daysPastDue))),
+      source: (i.source as string | null) ?? null,
+    }));
+    return { status: 'ok', data: { asOf: d.asOf ?? new Date().toISOString().slice(0, 10), totalOpen: round2(num(d.totalOpen) || invoices.reduce((t, i) => t + i.balance, 0)), invoices } };
+  } catch (e) {
+    return { status: 'error', message: e instanceof Error ? e.message : 'Could not read open invoices.' };
+  }
+}
+
+export async function getLedgerInvoice(number: string): Promise<BooksResult<unknown>> {
+  if (!booksConfigured()) return { status: 'not_configured' };
+  try {
+    const { data, error } = await db().rpc('ledger_invoice_v1', { p_invoice_number: number.trim() });
+    if (error) throw new Error(error.message);
+    return { status: 'ok', data };
+  } catch (e) {
+    return { status: 'error', message: e instanceof Error ? e.message : 'Could not read that invoice.' };
+  }
+}
+
+export const ledgerWriteConfigured = (): boolean => booksConfigured() && Boolean(process.env.LEDGER_WRITE_KEY);
+
+export interface LedgerWrite { ok: boolean; wrote: boolean; status: string | null; message: string; data: unknown }
+
+/** Call one of the ledger's write functions. With confirm false it only previews. */
+export async function ledgerWrite(fn: 'ledger_create_invoice_v1' | 'ledger_record_payment_v1', args: Record<string, unknown>, confirm: boolean): Promise<LedgerWrite> {
+  if (!booksConfigured()) return { ok: false, wrote: false, status: null, message: 'The books are not connected.', data: null };
+  const key = process.env.LEDGER_WRITE_KEY;
+  if (!key) return { ok: false, wrote: false, status: null, message: 'This site can read the books but is not set up to write to them yet: its ledger write key is missing.', data: null };
+  try {
+    const { data, error } = await db().rpc(fn, { p_key: key, ...args, p_confirm: confirm });
+    if (error) throw new Error(error.message);
+    const d = (data ?? {}) as { status?: string; reason?: string; message?: string };
+    const status = d.status ?? null;
+    if (status && ['rejected', 'not_found', 'already_posted'].includes(status)) {
+      return { ok: false, wrote: false, status, message: d.reason || d.message || `The books refused this (${status}).`, data };
+    }
+    const wrote = Boolean(status && ['posted', 'created', 'updated'].includes(status));
+    return { ok: true, wrote, status, message: d.message || (wrote ? 'Posted to the books.' : 'Preview only; nothing was posted.'), data };
+  } catch (e) {
+    return { ok: false, wrote: false, status: null, message: e instanceof Error ? e.message : 'The books did not answer.', data: null };
   }
 }
