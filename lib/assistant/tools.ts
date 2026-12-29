@@ -1288,11 +1288,12 @@ async function dispatch(name: string, input: Json): Promise<unknown> {
         total_assets: d.totalAssets,
         total_liabilities: d.totalLiabilities,
         total_equity: d.totalEquity,
-        net_income_in_equity: d.netIncome,
+        earnings_before_this_year_not_closed: d.priorYearsIncome,
+        net_income_this_year_to_date: d.yearToDateIncome,
         assets: d.assets,
         liabilities: d.liabilities,
         equity: d.equity,
-        note: 'Total equity includes current-year net income, so assets = liabilities + equity.',
+        note: 'Total equity includes unclosed earnings (prior years and this year). Bank lines are book balances and can differ from the bank until reconciled.',
         source: 'QuickBooks balance sheet (PDS Logix books of record)',
       };
     }

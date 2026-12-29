@@ -637,7 +637,9 @@ export interface BalanceSheet {
   assets: BalanceSheetLine[];
   liabilities: BalanceSheetLine[];
   equity: BalanceSheetLine[];
-  netIncome: number;
+  netIncome: number;          // all earnings not yet closed into an equity account
+  priorYearsIncome: number;   // the part of netIncome earned before this year
+  yearToDateIncome: number;   // the part earned this calendar year, through asOf
   totalAssets: number;
   totalLiabilities: number;
   totalEquity: number; // includes current-period net income
@@ -657,10 +659,17 @@ export async function getBalanceSheet(asOf?: string): Promise<BooksResult<Balanc
     const liabilities = (d.liabilities ?? []).map((l) => ({ account: l.account, amount: num(l.amount) }));
     const equity = (d.equity ?? []).map((l) => ({ account: l.account, amount: num(l.amount) }));
     const netIncome = num(d.net_income);
+    // The ledger holds every year since 2018 and prior years were never closed
+    // into Retained Earnings, so the RPC's net income is all-time. Split it at
+    // last December 31 so the page can say which part belongs to this year.
+    const priorEnd = `${Number(date.slice(0, 4)) - 1}-12-31`;
+    const prior = await db().rpc('get_balance_sheet', { p_org_id: RPC_ORG, p_asof: priorEnd });
+    const priorYearsIncome = prior.error ? 0 : num((prior.data as { net_income?: number } | null)?.net_income);
+    const yearToDateIncome = round2(netIncome - priorYearsIncome);
     const totalAssets = round2(assets.reduce((s, l) => s + l.amount, 0));
     const totalLiabilities = round2(liabilities.reduce((s, l) => s + l.amount, 0));
     const totalEquity = round2(equity.reduce((s, l) => s + l.amount, 0) + netIncome);
-    return { status: 'ok', data: { asOf: date, assets, liabilities, equity, netIncome, totalAssets, totalLiabilities, totalEquity } };
+    return { status: 'ok', data: { asOf: date, assets, liabilities, equity, netIncome, priorYearsIncome, yearToDateIncome, totalAssets, totalLiabilities, totalEquity } };
   } catch (e) {
     return { status: 'error', message: e instanceof Error ? e.message : 'Could not read the balance sheet.' };
   }
