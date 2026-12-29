@@ -11,7 +11,8 @@ export const PLAN_SHEET_URL = `https://docs.google.com/spreadsheets/d/${PLAN_SHE
 export const PLAN_TAB = 'Weekly Cashflow';
 export const PLATFORM_TAB = 'Platform Forecast';
 
-export interface PlanWeek { sunday: string; inflow: number; outflow: number; payroll: number; net: number; ending: number | null }
+export interface PlanOut { label: string; amount: number }
+export interface PlanWeek { sunday: string; inflow: number; outflow: number; payroll: number; net: number; ending: number | null; /** Outflow lines other than payroll (owner draws, overhead, travel...). */ outs: PlanOut[] }
 
 /** "$36,757", "($7,080)", "-12", 5 -> number; blank or text -> null. */
 export function parseMoney(v: unknown): number | null {
@@ -43,6 +44,8 @@ export function parsePlan(values: unknown[][]): PlanWeek[] {
   const ending = rowOf((l) => l === 'Ending Cash Balance')[0];
   const payroll = rowOf((l) => /^Contractors & Payroll: Payroll [AB]/.test(l));
   const at = (r: unknown[] | undefined, c: number) => parseMoney(r?.[c]) ?? 0;
+  // Individual expense lines: rows whose Section column says Outflow, except payroll.
+  const outRows = values.slice(header + 1).filter((r) => /^Outflow/.test(String(r?.[2] ?? '').trim()) && !/^Contractors & Payroll: Payroll [AB]/.test(String(r?.[1] ?? '').trim()));
   return cols.map(({ col, sunday }) => ({
     sunday,
     inflow: at(inflow, col),
@@ -50,6 +53,9 @@ export function parsePlan(values: unknown[][]): PlanWeek[] {
     payroll: payroll.reduce((t, r) => t + at(r, col), 0),
     net: at(net, col),
     ending: parseMoney(ending?.[col]),
+    outs: outRows
+      .map((r) => ({ label: String(r?.[1] ?? '').trim(), amount: at(r, col) }))
+      .filter((o) => o.label && Math.abs(o.amount) >= 0.005),
   }));
 }
 
@@ -74,4 +80,27 @@ const MS_DAY = 86_400_000;
 /** The Friday two days before a sheet week's Sunday — the platform's week-ending day. */
 export function fridayOf(sunday: string): string {
   return new Date(Date.parse(`${sunday}T00:00:00Z`) - 2 * MS_DAY).toISOString().slice(0, 10);
+}
+
+/**
+ * Add the sheet's non-payroll outflows (owner draws, overhead, travel...) to the
+ * platform forecast so its "money out" matches the owner's plan. Payroll and
+ * invoices still come from the platform/books, so nothing is counted twice.
+ */
+export function withSheetOuts<T extends { weeks: { weekEnd: string; outflow: number; net: number; endingBalance: number; items: { label: string; amount: number; date: string | null; kind: string; basis?: string }[] }[]; anchor: { balance: number }; lowPoint: { weekEnd: string; balance: number }; totalOut: number }>(f: T, plan: PlanWeek[]): T {
+  const byFri = new Map(plan.map((w) => [fridayOf(w.sunday), w]));
+  let bal = f.anchor.balance;
+  let added = 0;
+  const weeks = f.weeks.map((w) => {
+    const p = byFri.get(w.weekEnd);
+    const extra = (p?.outs ?? []).reduce((t, o) => t + o.amount, 0);
+    const items = [...w.items, ...(p?.outs ?? []).map((o) => ({ label: o.label, amount: o.amount, date: w.weekEnd, kind: 'adjust', basis: 'from your sheet' }))];
+    const outflow = w.outflow + extra;
+    const net = w.net - extra;
+    bal = Math.round((bal + net) * 100) / 100;
+    added += extra;
+    return { ...w, items, outflow, net, endingBalance: bal };
+  });
+  const low = weeks.reduce((m, w) => (w.endingBalance < m.balance ? { weekEnd: w.weekEnd, balance: w.endingBalance } : m), { weekEnd: weeks[0]?.weekEnd ?? f.lowPoint.weekEnd, balance: weeks[0]?.endingBalance ?? f.lowPoint.balance });
+  return { ...f, weeks, lowPoint: low, totalOut: f.totalOut + added };
 }
