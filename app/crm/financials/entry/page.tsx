@@ -10,14 +10,32 @@ const fdate = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00Z`).toLocal
 const accountHref = (account: string) => `/crm/financials/account?account=${encodeURIComponent(account)}&back=balance-sheet`;
 
 // One journal entry in full: every account it touched, debits against credits.
-export default async function EntryPage({ searchParams }: { searchParams: Promise<{ n?: string }> }) {
-  const n = ((await searchParams).n ?? '').trim().slice(0, 40);
+export default async function EntryPage({ searchParams }: { searchParams: Promise<{ n?: string; d?: string; t?: string }> }) {
+  const sp = await searchParams;
+  const n = (sp.n ?? '').trim().slice(0, 40);
+  const d0 = /^\d{4}-\d{2}-\d{2}$/.test(sp.d ?? '') ? sp.d : undefined;
+  const t0 = d0 && sp.t ? sp.t.slice(0, 60) : undefined;
   if (!n) return <Empty>No entry was chosen.</Empty>;
-  const res = await getEntryDetail(n);
+  const res = await getEntryDetail(n, { date: d0, type: t0 });
   if (res.status === 'not_configured') return <BooksNote />;
   if (res.status === 'error') return <Empty>Couldn’t read that entry: {res.message}</Empty>;
   const d = res.data;
   if (!d) return <Empty>There is no entry numbered {n} in the books.</Empty>;
+  if (d.choices.length > 1) {
+    return (
+      <div className="space-y-4 text-center">
+        <h2 className="font-display text-2xl">Entry {d.entry}</h2>
+        <p className="text-sm text-stone">This number was reused in the old QuickBooks records. Choose the transaction you mean.</p>
+        <div className="mx-auto max-w-md divide-y divide-line rounded-2xl border border-line bg-white">
+          {d.choices.map((c) => (
+            <Link key={`${c.date}|${c.type}`} href={`/crm/financials/entry?n=${encodeURIComponent(d.entry)}&d=${c.date}${c.type ? `&t=${encodeURIComponent(c.type)}` : ''}`} className="block px-4 py-2.5 text-sm text-tulip hover:underline">
+              {fdate(c.date)}{c.type ? ` · ${c.type}` : ''}
+            </Link>
+          ))}
+        </div>
+      </div>
+    );
+  }
   const balanced = Math.abs(d.totalDebit - d.totalCredit) < 0.005;
 
   return (

@@ -21,7 +21,7 @@ export default async function ArPage() {
 
       <div className="flex justify-center"><ExportButton raw fileName="PDS open invoices" sheet="Open invoices" rows={invoices.map((i) => ({ Invoice: i.number, Customer: i.customer, Location: i.location ?? '', Dated: i.date, Due: i.due ?? '', 'Days late': i.daysPastDue, Total: i.total, Balance: i.balance }))} /></div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        <Kpi label="Total open" value={usd(totals.total)} href={`/crm/financials/account?account=${encodeURIComponent('Accounts Receivable (A/R)')}&from=${new Date().getFullYear()}-01-01&back=balance-sheet`} sub="See the entries" />
+        <Kpi label="Total open" value={usd(totals.total)} href={`/crm/financials/account?account=${encodeURIComponent('Accounts Receivable (A/R)')}&back=balance-sheet`} sub="See the entries" />
         <Kpi label="Current" value={usd(totals.current)} />
         <Kpi label="31–60" value={usd(totals.d31_60)} />
         <Kpi label="61–90" value={usd(totals.d61_90)} />

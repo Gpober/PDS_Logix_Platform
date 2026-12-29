@@ -1076,18 +1076,30 @@ export interface EntryDetail {
   totalDebit: number;
   totalCredit: number;
   lines: EntryLine[];
+  /** Older QuickBooks numbers are shared by unrelated transactions. When one is asked for without a date, these are the transactions behind it and `lines` is empty. */
+  choices: { date: string; type: string | null }[];
 }
 
-/** Both sides of one journal entry, so any number can be traced to what was booked. */
-export async function getEntryDetail(entry: string): Promise<BooksResult<EntryDetail | null>> {
+/** Both sides of one journal entry, so any number can be traced to what was booked.
+ *  Pass the date (and type) from the row you came from: legacy JE- numbers repeat across transactions. */
+export async function getEntryDetail(entry: string, pick: { date?: string; type?: string } = {}): Promise<BooksResult<EntryDetail | null>> {
   if (!booksConfigured()) return { status: 'not_configured' };
   try {
     const { data, error } = await scoped(
       db().from('journal_entry_lines').select('entry_number,line_sequence,date,type,number,name,customer,vendor,class,memo,account,account_type,debit,credit,source,created_at'),
-    ).eq('entry_number', entry.trim()).order('line_sequence', { ascending: true }).limit(500);
+    ).eq('entry_number', entry.trim()).order('date', { ascending: true }).order('line_sequence', { ascending: true }).limit(500);
     if (error) throw new Error(error.message);
-    const rows = (data ?? []) as Record<string, unknown>[];
-    if (!rows.length) return { status: 'ok', data: null };
+    const all = (data ?? []) as Record<string, unknown>[];
+    if (!all.length) return { status: 'ok', data: null };
+    const day = (r: Record<string, unknown>) => String(r.date ?? '').slice(0, 10);
+    const seen = new Map<string, { date: string; type: string | null }>();
+    for (const r of all) seen.set(`${day(r)}|${r.type ?? ''}`, { date: day(r), type: (r.type as string | null) ?? null });
+    const choices = [...seen.values()];
+    let rows = all;
+    if (pick.date) rows = rows.filter((r) => day(r) === pick.date && (pick.type === undefined || (r.type ?? '') === pick.type));
+    else if (choices.length === 1) rows = all;
+    else rows = [];
+    if (pick.date && !rows.length) return { status: 'ok', data: null };
     const lines = rows.map((r) => ({
       account: String(r.account ?? ''),
       accountType: (r.account_type as string | null) ?? null,
@@ -1097,10 +1109,11 @@ export async function getEntryDetail(entry: string): Promise<BooksResult<EntryDe
       debit: num(r.debit),
       credit: num(r.credit),
     }));
-    const head = rows[0];
+    const head = rows[0] ?? all[0];
     return {
       status: 'ok',
       data: {
+        choices: rows.length ? [] : choices,
         entry: String(head.entry_number),
         date: String(head.date ?? '').slice(0, 10),
         type: (head.type as string | null) ?? null,

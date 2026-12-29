@@ -404,7 +404,7 @@ const ALL_TOOLS: Anthropic.Tool[] = [
     name: 'journal_entry',
     description:
       "ONE journal entry in full: every account it touched, debits against credits, with its date, type and whether it was entered in I AM CFO or carried over from QuickBooks. Give the entry number from account_detail or get_invoices (like IAM-000029 or JE-012345). Use to trace exactly what was booked.",
-    input_schema: { type: 'object', properties: { entry: { type: 'string', description: 'Entry number, e.g. IAM-000029.' } }, required: ['entry'] },
+    input_schema: { type: 'object', properties: { entry: { type: 'string', description: 'Entry number, e.g. IAM-000029.' }, date: { type: 'string', description: 'The line\'s date YYYY-MM-DD. Pass it for JE- numbers, which the old QuickBooks records reused across transactions; without it you get the list of transactions behind the number.' }, type: { type: 'string', description: 'Transaction type from the same row (optional).' } }, required: ['entry'] },
   },
   {
     name: 'balance_sheet',
@@ -1449,11 +1449,11 @@ async function dispatch(name: string, input: Json): Promise<unknown> {
     case 'journal_entry': {
       const entry = typeof input.entry === 'string' ? input.entry.trim() : '';
       if (!entry) return { error: 'Give the entry number.' };
-      const res = await getEntryDetail(entry);
+      const res = await getEntryDetail(entry, { date: dateArg(input.date), type: typeof input.type === 'string' ? input.type : undefined });
       if (res.status === 'not_configured') return BOOKS_NOT_CONFIGURED;
       if (res.status === 'error') return { error: res.message };
       if (!res.data) return { error: `There is no entry numbered ${entry} in the books.` };
-      return { ...res.data, on_site: `/crm/financials/entry?n=${encodeURIComponent(res.data.entry)}` };
+      return { ...res.data, on_site: `/crm/financials/entry?n=${encodeURIComponent(res.data.entry)}${res.data.choices.length ? '' : `&d=${res.data.date}${res.data.type ? `&t=${encodeURIComponent(res.data.type)}` : ''}`}` };
     }
 
     case 'balance_sheet': {

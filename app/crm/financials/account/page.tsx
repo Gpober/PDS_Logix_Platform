@@ -72,7 +72,7 @@ export default async function AccountDetailPage({ searchParams }: { searchParams
                 <tr key={i} className="align-top hover:bg-blush/30">
                   <td className="whitespace-nowrap px-4 py-2.5 text-stone">{fdate(l.date)}</td>
                   <td className="px-4 py-2.5 text-stone">{l.type ?? ''}</td>
-                  <td className="whitespace-nowrap px-4 py-2.5">{l.entry ? <Link href={`/crm/financials/entry?n=${encodeURIComponent(l.entry)}`} className="text-tulip hover:underline">{l.number || l.entry}</Link> : <span className="text-stone">{l.number ?? ''}</span>}</td>
+                  <td className="whitespace-nowrap px-4 py-2.5">{l.entry ? <Link href={`/crm/financials/entry?n=${encodeURIComponent(l.entry)}&d=${l.date}${l.type ? `&t=${encodeURIComponent(l.type)}` : ''}`} className="text-tulip hover:underline">{l.number || l.entry}</Link> : <span className="text-stone">{l.number ?? ''}</span>}</td>
                   <td className="px-4 py-2.5 text-ink">{l.name ?? ''}{l.klass ? <span className="block text-xs text-stone">{l.klass}</span> : null}</td>
                   <td className="max-w-xs px-4 py-2.5 text-stone">{l.memo ?? ''}</td>
                   <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-ink">{l.debit ? usd2(l.debit) : ''}</td>
