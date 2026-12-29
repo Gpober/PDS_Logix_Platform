@@ -1,6 +1,6 @@
 import { createServerSupabase } from '@/lib/supabase/server';
 import { getArAging, getCompanyFinancials, getFinancialsTrend, type TrendPeriod } from '@/lib/integrations/pdsbooks';
-import { productionSummary, resolveMonthlyGoal, type ProductionSummary } from './data';
+import { resolveMonthlyGoal, type ProductionSummary } from './data';
 
 // Everything the home page shows, gathered in one pass. Each source is read on
 // its own and allowed to fail quietly: a books outage should cost the page its
@@ -70,6 +70,35 @@ async function settle<T>(p: PromiseLike<T>, fallback: T): Promise<T> {
   }
 }
 
+// The home page reads the stored copy of the unit log, never Connecteam live.
+// A live read walks Connecteam's API and can take many seconds; four of them
+// at once ran the page past its time limit. The copy is synced on a schedule
+// and is what the monthly numbers are built on anyway.
+async function storedSummary(from: string, to: string): Promise<ProductionSummary | null> {
+  const sb = await createServerSupabase();
+  const { data, error } = await sb.rpc('get_production_summary', { p_location: null, p_from: from, p_to: to });
+  if (error || !data) return null;
+  const d = data as Partial<ProductionSummary>;
+  return {
+    total_units: d.total_units ?? 0,
+    date_from: d.date_from ?? null,
+    date_to: d.date_to ?? null,
+    locations: d.locations ?? [],
+    by_service: d.by_service ?? [],
+    by_staff: d.by_staff ?? [],
+    by_month: d.by_month ?? [],
+    by_day: d.by_day ?? [],
+  };
+}
+
+/** Give a slow source a ceiling so one of them can never hold the page. */
+function within<T>(p: PromiseLike<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([
+    settle(p, fallback),
+    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
+  ]);
+}
+
 export async function getHomeData(): Promise<HomeData> {
   const t = dallasToday();
   const monthStart = `${t.y}-${pad(t.m)}-01`;
@@ -95,14 +124,14 @@ export async function getHomeData(): Promise<HomeData> {
     settle(head('leads').then((r) => r.count ?? 0), 0),
     settle(head('leads').gte('created_at', `${shiftDay(t.iso, -7)}T00:00:00Z`).then((r) => r.count ?? 0), 0),
     settle(head('jobs').then((r) => r.count ?? 0), 0),
-    settle<ProductionSummary | null>(productionSummary({ from: monthStart, to: t.iso }), null),
-    settle<ProductionSummary | null>(productionSummary({ from: prevStart, to: prevEnd }), null),
-    settle<ProductionSummary | null>(productionSummary({ from: prevStart, to: prevSameDay }), null),
-    settle<ProductionSummary | null>(productionSummary({ from: twoWeeksAgo, to: t.iso }), null),
+    within<ProductionSummary | null>(storedSummary(monthStart, t.iso), 8000, null),
+    within<ProductionSummary | null>(storedSummary(prevStart, prevEnd), 8000, null),
+    within<ProductionSummary | null>(storedSummary(prevStart, prevSameDay), 8000, null),
+    within<ProductionSummary | null>(storedSummary(twoWeeksAgo, t.iso), 8000, null),
     settle(resolveMonthlyGoal(null, `${t.y}-${pad(t.m)}`), 0),
-    settle(getCompanyFinancials({ from: `${t.y}-01-01`, to: t.iso }), { status: 'error' as const, message: 'unavailable' }),
-    settle(getFinancialsTrend({ from: `${t.y}-01-01`, to: t.iso }, 'month'), { status: 'error' as const, message: 'unavailable' }),
-    settle(getArAging(), { status: 'error' as const, message: 'unavailable' }),
+    within(getCompanyFinancials({ from: `${t.y}-01-01`, to: t.iso }), 9000, { status: 'error' as const, message: 'unavailable' }),
+    within(getFinancialsTrend({ from: `${t.y}-01-01`, to: t.iso }, 'month'), 9000, { status: 'error' as const, message: 'unavailable' }),
+    within(getArAging(), 9000, { status: 'error' as const, message: 'unavailable' }),
     settle(
       sb.from('heartbeats').select('ran_at, notable, headline, one_thing, hand_off, outcome')
         .order('ran_at', { ascending: false }).limit(1).maybeSingle().then((r) => r.data),
