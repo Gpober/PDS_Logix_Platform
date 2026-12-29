@@ -6,6 +6,8 @@ import { createServerSupabase } from '@/lib/supabase/server';
 import { CrmHeader, Empty } from '@/components/crm/ui';
 import { CashSheetSync } from '@/components/crm/CashSheetSync';
 import { detailHref } from '@/lib/crm/finLinks';
+import { fetchPlan, fridayOf, PLAN_SHEET_URL } from '@/lib/crm/excelPlan';
+import { ExcelPlanPush } from '@/components/crm/ExcelPlanPush';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,11 +24,13 @@ export default async function CashflowPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const weeks = sp.weeks === '13' ? 13 : sp.weeks === '26' ? 26 : 8;
   const supabase = await createServerSupabase();
-  const [f, adjustments, settingsRes] = await Promise.all([
+  const [f, adjustments, settingsRes, plan] = await Promise.all([
     buildCashForecast({ weeks }),
     listForecastAdjustments(),
     supabase.from('forecast_settings').select('google_sheet_url, sheet_synced_at').eq('id', 'singleton').maybeSingle(),
+    fetchPlan(),
   ]);
+  const planByFriday = new Map((plan.ok ? plan.weeks : []).map((w) => [fridayOf(w.sunday), w]));
   const settings = (settingsRes.data as { google_sheet_url: string | null; sheet_synced_at: string | null } | null) ?? null;
 
   const maxBal = Math.max(1, ...f.weeks.map((w) => Math.abs(w.endingBalance)), Math.abs(f.anchor.balance));
@@ -248,6 +252,47 @@ export default async function CashflowPage({ searchParams }: { searchParams: Pro
           </label>
           <button className="rounded-full bg-tulip px-4 py-2.5 text-sm text-ivory hover:bg-tulip-dark">Add</button>
         </form>
+      </div>
+
+      {/* The owner's Excel-style forecast, read from the Google Sheet */}
+      <div className="rounded-2xl border border-line bg-white p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs uppercase tracking-wider text-stone">Your Excel forecast vs the platform</p>
+          <span className="flex items-center gap-3">
+            <a href={PLAN_SHEET_URL} target="_blank" rel="noreferrer" className="text-xs text-tulip hover:underline">Open the sheet</a>
+            <ExcelPlanPush />
+          </span>
+        </div>
+        {plan.ok ? (
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-[11px] uppercase tracking-wider text-stone">
+                  <th className="py-1 pr-3">Week ending</th>
+                  <th className="py-1 pr-3 text-right">Sheet in</th><th className="py-1 pr-3 text-right">Platform in</th>
+                  <th className="py-1 pr-3 text-right">Sheet out</th><th className="py-1 pr-3 text-right">Platform out</th>
+                  <th className="py-1 pr-3 text-right">Sheet cash</th><th className="py-1 text-right">Platform cash</th>
+                </tr>
+              </thead>
+              <tbody>
+                {f.weeks.map((w) => {
+                  const p = planByFriday.get(w.weekEnd);
+                  return (
+                    <tr key={w.weekEnd} className="border-t border-line tabular-nums">
+                      <td className="py-1.5 pr-3">{fdate(w.weekEnd)}</td>
+                      <td className="py-1.5 pr-3 text-right">{p ? usd(p.inflow) : '—'}</td><td className="py-1.5 pr-3 text-right">{usd(w.inflow)}</td>
+                      <td className="py-1.5 pr-3 text-right">{p ? usd(p.outflow) : '—'}</td><td className="py-1.5 pr-3 text-right">{usd(w.outflow)}</td>
+                      <td className="py-1.5 pr-3 text-right">{p && p.ending !== null ? usd(p.ending) : '—'}</td><td className="py-1.5 text-right">{usd(w.endingBalance)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <p className="mt-2 text-[11px] text-stone">Sheet weeks end Sunday and are matched to the platform’s Friday week. The sheet is your plan; the platform rolls forward from the real cash balance and open invoices, so cash will differ.</p>
+          </div>
+        ) : (
+          <p className="mt-2 text-sm text-stone">{plan.reason}</p>
+        )}
       </div>
 
       {/* Google Sheets live sync */}
