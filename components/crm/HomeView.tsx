@@ -300,7 +300,7 @@ export function HomeView({ data, first, greeting, isOwner }: { data: HomeData; f
         {[
           { href: '/crm/staff', label: 'Team', value: `${num(data.counts.activeStaff)} active` },
           { href: '/crm/pay', label: 'Pay', value: 'This period' },
-          { href: '/crm/clients', label: 'Clients', value: num(data.counts.clients) },
+          { href: '/crm/recruiting', label: 'Recruiting', value: 'Hiring pipeline' },
           { href: '/crm/leads', label: 'Leads', value: data.counts.newLeads > 0 ? `${num(data.counts.leads)} · ${data.counts.newLeads} new` : num(data.counts.leads) },
           { href: '/crm/recon', label: 'Car count check', value: 'Us vs auction' },
           { href: '/crm/social', label: 'Social media', value: 'Post and results' },

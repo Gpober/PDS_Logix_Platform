@@ -7,6 +7,8 @@ import { fetchFormCoverage } from '@/lib/connecteam/live';
 import { iamcfoConfigured, refreshBooks } from '@/lib/integrations/iamcfo';
 import { getBooksFreshness } from '@/lib/integrations/pdsbooks';
 import { getResults, listAccounts, listPosts, zernioConfigured } from '@/lib/integrations/zernio';
+import { ACTION_TOOLS, ASSISTANT_TOOLS, runAssistantTool } from '@/lib/assistant/tools';
+import { runAsService } from '@/lib/supabase/server';
 
 export const runtime = 'nodejs';
 // A books re-sync re-pulls the whole ledger window and can run for minutes. At
@@ -16,8 +18,8 @@ export const maxDuration = 300;
 
 /**
  * PDS Logix HQ — a remote MCP server for claude.ai custom connectors,
- * exposing a read-only view of the operations CRM (Zordon in the app
- * remains the writer).
+ * exposing a read-only view of the operations CRM, plus every lookup Zordon
+ * has (zordon_functions / zordon_call). Zordon in the app remains the writer.
  *
  * Auth: the connector URL carries `?key=<MCP_CONNECTOR_SECRET>`, checked on
  * every request. claude.ai custom connectors cannot send custom headers
@@ -540,9 +542,66 @@ const handler = createMcpHandler(
           return JSON.stringify({ configured: true, accounts, recent_and_scheduled_posts: posts, results });
         }),
     );
+
+    // ---- everything Zordon can look up -------------------------------------
+    // One pair of tools instead of fifty: zordon_functions lists what Zordon in
+    // the app can do, zordon_call runs one. The connector therefore keeps pace
+    // with Zordon automatically: a lookup added there is available here on the
+    // same deploy. Lookups run; tools that change a record (create, import,
+    // invoice, delete, re-sync) are listed but not run from here, because in
+    // the app each of those waits for a person to press Confirm and the
+    // connector has no such step.
+
+    server.registerTool(
+      'zordon_functions',
+      {
+        description:
+          "Lists every function Zordon (the assistant inside the PDS admin site) has, with its description and inputs: clients, contacts, staff, assets, jobs, leads, production units, car-count reconciliation, the books (P&L, by client, by account, trend, receivables, payables, balance sheet, cash flow, cash forecast), payroll by pay period, the live attention check, social media, drafts, memory, reports and the specialist team. Call this first, then run one with zordon_call. Functions marked runs_here=false change records and only run inside the app, where a person confirms them.",
+        inputSchema: z.object({ search: z.string().optional().describe('Only functions whose name or description contains this text.') }),
+      },
+      async ({ search }) =>
+        run(async () => {
+          const q = (search ?? '').trim().toLowerCase();
+          const list = ASSISTANT_TOOLS
+            .filter((t) => !q || t.name.includes(q) || (t.description ?? '').toLowerCase().includes(q))
+            .map((t) => ({
+              name: t.name,
+              runs_here: !ACTION_TOOLS.includes(t.name),
+              description: t.description,
+              input_schema: t.input_schema,
+            }));
+          return JSON.stringify({ count: list.length, functions: list });
+        }),
+    );
+
+    server.registerTool(
+      'zordon_call',
+      {
+        description:
+          "Runs one of Zordon's functions by name with its arguments and returns the result. Get names and inputs from zordon_functions. Every figure comes from live PDS data (the operations database, Connecteam, and the QuickBooks ledger). Functions that change a record are refused here: ask the person to do that step in the app with Zordon, where it waits for their Confirm.",
+        inputSchema: z.object({
+          name: z.string().describe('Function name, exactly as zordon_functions lists it.'),
+          arguments: z.record(z.string(), z.unknown()).optional().describe('The function\'s inputs. Omit for functions that take none.'),
+        }),
+      },
+      async ({ name, arguments: args }) =>
+        run(async () => {
+          if (!ASSISTANT_TOOLS.some((t) => t.name === name)) {
+            return JSON.stringify({ error: `No function named "${name}". Call zordon_functions for the list.` });
+          }
+          if (ACTION_TOOLS.includes(name)) {
+            return JSON.stringify({
+              refused: true,
+              message: `"${name}" changes a record. It runs only inside the PDS admin site, where Zordon shows the change and a person presses Confirm. Open /crm/assistant and ask Zordon there.`,
+            });
+          }
+          db(); // fail with a clear message if the connector has no database key
+          return runAsService(() => runAssistantTool(name, args ?? {}));
+        }),
+    );
   },
   {
-    serverInfo: { name: 'pds-logix-hq', version: '1.0.0' },
+    serverInfo: { name: 'pds-logix-hq', version: '1.1.0' },
   },
 );
 

@@ -137,6 +137,8 @@ export function buildSystemPrompt(
     `  publish: posting happens on Marketing > Social Media, where a person reviews`,
     `  the post first.`,
     ``,
+    `- recruiting — the hiring pipeline (who, fit, stage, notes). Read-only here.`,
+    ``,
     `## A daily briefing`,
     `When asked for a briefing or "how are we doing", cover, in this order and in`,
     `under a dozen lines: units this month against last month to date (production`,

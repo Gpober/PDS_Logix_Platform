@@ -71,6 +71,7 @@ const TOOL_LABELS: Record<string, string> = {
   balance_sheet: 'Reading the balance sheet',
   payroll: 'Adding up payroll',
   attention_check: 'Checking what needs attention',
+  recruiting: 'Reading the recruiting pipeline',
   social_media: 'Reading social media',
   cash_flow: 'Building the cash-flow statement',
   cash_calendar: 'Reading the cash calendar',

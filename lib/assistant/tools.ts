@@ -60,6 +60,7 @@ import { buildCashForecast } from '@/lib/crm/forecast';
 import { payRoster } from '@/lib/crm/data';
 import { payPeriodContaining, payPeriodLabel, payDateLabel, shiftPayPeriod, asGroup } from '@/lib/crm/pay';
 import { computeSignals } from '@/lib/heartbeat/signals';
+import { listCandidates, STAGES, STAGE_LABELS } from '@/lib/crm/recruiting';
 import { createServerSupabase } from '@/lib/supabase/server';
 import { zernioConfigured, listAccounts, listPosts, getResults } from '@/lib/integrations/zernio';
 import { runSpecialist, SPECIALIST_KEYS } from './specialists';
@@ -395,6 +396,18 @@ export const ASSISTANT_TOOLS: Anthropic.Tool[] = [
         group: { type: 'string', enum: ['A', 'B'], description: 'Pay group (optional; omit for both).' },
         which: { type: 'string', enum: ['current', 'previous'], description: "Which period (default 'previous')." },
         date: { type: 'string', description: 'Any date YYYY-MM-DD inside the period wanted (overrides which).' },
+      },
+    },
+  },
+  {
+    name: 'recruiting',
+    description:
+      "The RECRUITING PIPELINE — people PDS may hire (currently candidates to audit condition reports in Dallas): name, current title and employer, city, fit grade (A closest, B related, C adjacent), any public sign they may be available, contact details, the stage each is at (not contacted, contacted, replied, interview, offer, hired, passed) and the team's notes. Use for 'where are we on hiring', 'who should we call first', 'who have we contacted'. Filter with stage and/or fit. Read-only: stages and notes are changed on People & Pay > Recruiting (/crm/recruiting). You may draft an outreach note with save_draft; nothing is sent from here.",
+    input_schema: {
+      type: 'object',
+      properties: {
+        stage: { type: 'string', enum: ['new', 'contacted', 'replied', 'interview', 'offer', 'hired', 'passed'] },
+        fit: { type: 'string', enum: ['A', 'B', 'C'] },
       },
     },
   },
@@ -790,6 +803,7 @@ export const TOOL_LABELS: Record<string, string> = {
   balance_sheet: 'Reading the balance sheet',
   payroll: 'Adding up payroll',
   attention_check: 'Checking what needs attention',
+  recruiting: 'Reading the recruiting pipeline',
   social_media: 'Reading social media',
   cash_flow: 'Building the cash-flow statement',
   cash_calendar: 'Reading the cash calendar',
@@ -1311,6 +1325,25 @@ async function dispatch(name: string, input: Json): Promise<unknown> {
         periods: out,
         note: 'Gross pay computed from clock-ins, logged units and the rates on each team member. It is a preview, not the payroll run itself: taxes, reimbursements and one-off adjustments are not in it.',
         source: 'PDS Logix time clock + production log',
+      };
+    }
+
+    case 'recruiting': {
+      const { ready, rows } = await listCandidates();
+      if (!ready) return { configured: false, message: 'The recruiting list has not been set up in the database yet.' };
+      const by_stage = Object.fromEntries(STAGES.map((s) => [STAGE_LABELS[s], rows.filter((r) => r.stage === s).length]));
+      const picked = rows.filter((r) => (!input.stage || r.stage === input.stage) && (!input.fit || r.fit === input.fit));
+      return {
+        total: rows.length,
+        by_stage,
+        showing: picked.length,
+        candidates: picked.slice(0, 60).map((r) => ({
+          name: r.name, title: r.title, employer: r.employer, city: r.city, fit: r.fit, background: r.background,
+          looks_available: r.looks_available, email: r.email, email_status: r.email_status, linkedin: r.linkedin_url,
+          stage: STAGE_LABELS[r.stage], last_contact_on: r.last_contact_on, screen_note: r.source_note, team_notes: r.notes,
+        })),
+        note: picked.length > 60 ? 'Showing the first 60; filter by stage or fit to narrow.' : undefined,
+        manage_at: '/crm/recruiting',
       };
     }
 
