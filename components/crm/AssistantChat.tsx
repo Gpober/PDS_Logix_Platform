@@ -73,6 +73,8 @@ const TOOL_LABELS: Record<string, string> = {
   attention_check: 'Checking what needs attention',
   recruiting: 'Reading the recruiting pipeline',
   social_media: 'Reading social media',
+  schedule_social_post: 'Preparing a social post',
+  cancel_social_post: 'Preparing to cancel a post',
   cash_flow: 'Building the cash-flow statement',
   cash_calendar: 'Reading the cash calendar',
   cash_forecast: 'Forecasting cash',
@@ -883,6 +885,8 @@ const ACTION_TITLES: Record<string, string> = {
   invoice_job: 'Invoice job in QuickBooks',
   create_invoice: 'Create invoice',
   create_bill: 'Create bill',
+  schedule_social_post: 'Post to social media',
+  cancel_social_post: 'Cancel a scheduled post',
   update_invoice: 'Fix invoice',
   delete_invoices: 'Delete duplicate invoices',
   import_contacts: 'Import contacts',
@@ -948,6 +952,26 @@ function ActionCard({ action, onConfirm, onCancel }: { action: PendingAction; on
           ]
             .filter(Boolean)
             .join(' · ')}
+        </div>
+      )}
+      {name === 'schedule_social_post' && (
+        <div className="space-y-2 text-ink">
+          <div className="text-stone">
+            {input.mode === 'now' ? 'Publishes now' : `Publishes ${String(input.at ?? '').replace('T', ' at ')} Dallas time`} on{' '}
+            <span className="text-ink">{Array.isArray(input.platforms) ? input.platforms.map(String).join(', ') : '—'}</span>
+          </div>
+          <p className="whitespace-pre-wrap rounded-lg border border-line bg-ivory p-3">{String(input.content ?? '')}</p>
+          {Array.isArray(input.media_urls) && input.media_urls.length > 0 && (
+            <p className="break-all text-xs text-stone">With: {input.media_urls.map(String).join(', ')}</p>
+          )}
+          <p className="text-xs text-stone">This is public once it goes out.</p>
+        </div>
+      )}
+      {name === 'cancel_social_post' && (
+        <div className="space-y-2 text-ink">
+          <div className="text-stone">{input.scheduled_for ? `Was due ${String(input.scheduled_for)}` : 'Scheduled post'}</div>
+          {input.content ? <p className="whitespace-pre-wrap rounded-lg border border-line bg-ivory p-3">{String(input.content)}</p> : null}
+          <p className="text-xs text-stone">It will not be published. This can’t be undone.</p>
         </div>
       )}
       {name === 'invoice_job' && (

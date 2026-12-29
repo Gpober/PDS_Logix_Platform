@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { SocialCalendar } from './SocialCalendar';
 
 type Platform = { id: string; name: string };
 type Account = { id: string; platform: string; username: string | null; active: boolean };
-type Post = { id: string; status: string; content: string; scheduledFor: string | null; platforms: { platform: string; status: string; url: string | null }[] };
+type Post = { id: string; status: string; content: string; scheduledFor: string | null; publishedAt: string | null; platforms: { platform: string; status: string; url: string | null }[] };
 type Results = {
   totals: { posts: number; reach: number; views: number; engagements: number; engagementRate: number | null };
   platforms: { platform: string; posts: number; reach: number; engagements: number; engagementRate: number | null }[];
@@ -33,6 +34,7 @@ export function SocialDesk() {
   const [posting, setPosting] = useState(false);
   const [notice, setNotice] = useState('');
   const [connecting, setConnecting] = useState('');
+  const composeRef = useRef<HTMLElement>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -177,8 +179,34 @@ export function SocialDesk() {
         <p className="mt-3 text-xs text-stone">You sign in on the platform’s own page. This app never sees the password.</p>
       </section>
 
+      <section className={card}>
+        <SocialCalendar
+          posts={data.posts}
+          nameOf={nameOf}
+          canManage={data.canManage}
+          onPickDay={(day) => {
+            setMode('schedule');
+            setAt(`${day}T10:00`);
+            setReview(false);
+            setNotice('');
+            composeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+          onCancel={async (id) => {
+            try {
+              const res = await fetch(`/api/social/posts/${id}`, { method: 'DELETE' });
+              const body = await res.json().catch(() => ({}));
+              if (!res.ok) return body.error || 'Could not cancel that post.';
+              await load();
+              return null;
+            } catch {
+              return 'Could not reach the server. Try again.';
+            }
+          }}
+        />
+      </section>
+
       {data.canManage && (
-        <section className={`${card} space-y-4`}>
+        <section ref={composeRef} className={`${card} scroll-mt-24 space-y-4`}>
           <h2 className="font-display text-xl">New post</h2>
           <label className="block text-sm">
             <span className="mb-1 block text-stone">What do you want to say?</span>

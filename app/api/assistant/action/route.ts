@@ -1,3 +1,4 @@
+import { PLATFORM_IDS, cancelPost, createPost, zernioConfigured } from '@/lib/integrations/zernio';
 import { NextResponse } from 'next/server';
 import { getCurrentProfile, listClients } from '@/lib/crm/data';
 import { createServerSupabase } from '@/lib/supabase/server';
@@ -155,6 +156,47 @@ export async function POST(req: Request) {
             ? `Books re-synced from QuickBooks — ${lines.toLocaleString('en-US')} ledger lines refreshed.`
             : 'Books re-synced from QuickBooks.',
       });
+    }
+
+    // ---- social media ------------------------------------------------------
+    // The person has read the exact wording on the card and pressed Confirm.
+    if (kind === 'schedule_social_post') {
+      if (!zernioConfigured()) return NextResponse.json({ ok: false, error: 'Social media is not set up yet.' });
+      const content = typeof input.content === 'string' ? input.content.trim().slice(0, 3000) : '';
+      const platforms = Array.isArray(input.platforms)
+        ? Array.from(new Set(input.platforms.filter((p): p is string => typeof p === 'string' && PLATFORM_IDS.includes(p))))
+        : [];
+      if (!content) return NextResponse.json({ ok: false, error: 'The post has no text.' });
+      if (!platforms.length) return NextResponse.json({ ok: false, error: 'No connected account was chosen.' });
+      const mode = input.mode === 'now' ? 'now' : 'schedule';
+      const at = typeof input.at === 'string' ? input.at.trim() : '';
+      if (mode === 'schedule' && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(at)) {
+        return NextResponse.json({ ok: false, error: 'A schedule needs a date and time.' });
+      }
+      const mediaUrls = Array.isArray(input.media_urls)
+        ? input.media_urls.filter((u): u is string => typeof u === 'string' && /^https:\/\/\S+$/.test(u)).slice(0, 10)
+        : [];
+      const result = await createPost({ content, platforms, mode, at: mode === 'schedule' ? at.slice(0, 16) : undefined, timezone: 'America/Chicago', mediaUrls });
+      const failed = result.platforms.filter((p) => p.status === 'failed');
+      if (failed.length === result.platforms.length && failed.length > 0) {
+        return NextResponse.json({ ok: false, error: `The post was not accepted: ${failed.map((f) => `${f.platform}: ${f.error ?? 'failed'}`).join('; ')}` });
+      }
+      return NextResponse.json({
+        ok: true,
+        message:
+          (mode === 'now' ? 'Post sent for publishing' : `Post scheduled for ${at.slice(0, 16).replace('T', ' at ')} Dallas time`) +
+          ` on ${platforms.join(', ')}.` +
+          (failed.length ? ` Not accepted on ${failed.map((f) => f.platform).join(', ')}.` : '') +
+          (result.warning ? ` Note: ${result.warning}` : ''),
+      });
+    }
+
+    if (kind === 'cancel_social_post') {
+      if (!zernioConfigured()) return NextResponse.json({ ok: false, error: 'Social media is not set up yet.' });
+      const id = typeof input.id === 'string' ? input.id.trim() : '';
+      if (!id) return NextResponse.json({ ok: false, error: 'No post was named.' });
+      const done = await cancelPost(id);
+      return NextResponse.json({ ok: true, message: `Cancelled the scheduled post${done.content ? `: “${done.content.slice(0, 80)}”` : ''}.` });
     }
 
     // ---- CRM writes --------------------------------------------------------

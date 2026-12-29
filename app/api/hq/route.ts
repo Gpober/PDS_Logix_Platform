@@ -6,7 +6,7 @@ import { reconcileProduction, lateArrivals } from '@/lib/production/reconcile';
 import { fetchFormCoverage } from '@/lib/connecteam/live';
 import { iamcfoConfigured, refreshBooks } from '@/lib/integrations/iamcfo';
 import { getBooksFreshness } from '@/lib/integrations/pdsbooks';
-import { getResults, listAccounts, listPosts, zernioConfigured } from '@/lib/integrations/zernio';
+import { PLATFORM_IDS, cancelPost, createPost, getResults, listAccounts, listPosts, zernioConfigured } from '@/lib/integrations/zernio';
 import { ACTION_TOOLS, ASSISTANT_TOOLS, runAssistantTool } from '@/lib/assistant/tools';
 import { runAsService } from '@/lib/supabase/server';
 
@@ -523,14 +523,12 @@ const handler = createMcpHandler(
     );
 
     // ---- social media -----------------------------------------------------
-    // Read only, like the rest of this connector. Posting is done by a person
-    // on the Social Media page, who sees the exact wording before it goes out.
 
     server.registerTool(
       'social_overview',
       {
         description:
-          "PDS's social media at a glance: which accounts are connected, the most recent and scheduled posts, and results (reach, engagements, engagement rate) by platform for the last N days. READ ONLY: this connector cannot post, schedule or connect accounts; that is done by a person at /crm/social. Small numbers are not a pattern; say so when a platform has only a few posts.",
+          "PDS's social media at a glance: which accounts are connected, the most recent and scheduled posts, and results (reach, engagements, engagement rate) by platform for the last N days. Includes post ids for what is scheduled. To add or remove a post use social_schedule_post / social_cancel_post (each previews first). Connecting an account is done by a person at /crm/social. Small numbers are not a pattern; say so when a platform has only a few posts.",
         inputSchema: z.object({ days: z.number().int().min(7).max(90).optional().describe('How far back to look for results. Default 30.') }),
       },
       async ({ days }) =>
@@ -538,8 +536,80 @@ const handler = createMcpHandler(
           if (!zernioConfigured()) {
             return JSON.stringify({ configured: false, message: 'Social media is not switched on: ZERNIO_API_KEY is not set for this site.' });
           }
-          const [accounts, posts, results] = await Promise.all([listAccounts(), listPosts(20), getResults(days ?? 30)]);
+          const [accounts, posts, results] = await Promise.all([listAccounts(), listPosts(100), getResults(days ?? 30)]);
           return JSON.stringify({ configured: true, accounts, recent_and_scheduled_posts: posts, results });
+        }),
+    );
+
+    // Posting from the connector. There is no Confirm button on this side, so
+    // each of these works in two calls: the first returns exactly what would
+    // happen and does nothing; the second, with confirmed: true, does it. The
+    // person must have seen the wording and said yes between the two.
+
+    server.registerTool(
+      'social_schedule_post',
+      {
+        description:
+          "Schedule (or publish now) a post on PDS's connected social accounts. TWO STEPS: call it first WITHOUT confirmed to get a preview; show the person the exact text, the accounts and the time, and get their clear yes; then call again with the same inputs and confirmed: true. Never set confirmed: true on your own. Call social_overview first to see connected accounts and what is already scheduled. Posts are public once out: keep them factual, with no invented customer quotes, numbers or guarantees. `at` is Dallas time, 'YYYY-MM-DDTHH:mm'.",
+        inputSchema: z.object({
+          content: z.string().min(1).max(3000).describe('The post text, exactly as it will appear.'),
+          platforms: z.array(z.string()).min(1).describe("Accounts to post to, e.g. ['facebook','instagram','linkedin']."),
+          mode: z.enum(['schedule', 'now']).optional().describe("'schedule' (default) or 'now'."),
+          at: z.string().optional().describe("When to publish, Dallas time, 'YYYY-MM-DDTHH:mm'. Required for a schedule."),
+          media_urls: z.array(z.string().url()).max(10).optional().describe('Optional https links to images or a video.'),
+          confirmed: z.boolean().optional().describe('Set true only after the person has seen the preview and said yes.'),
+        }),
+      },
+      async ({ content, platforms, mode, at, media_urls, confirmed }) =>
+        run(async () => {
+          if (!zernioConfigured()) return JSON.stringify({ configured: false, message: 'Social media is not switched on: ZERNIO_API_KEY is not set for this site.' });
+          const picked = Array.from(new Set(platforms.filter((p) => PLATFORM_IDS.includes(p))));
+          if (!picked.length) return JSON.stringify({ error: `None of those are platforms this site posts to. Choose from: ${PLATFORM_IDS.join(', ')}.` });
+          const how = mode === 'now' ? 'now' : 'schedule';
+          if (how === 'schedule' && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(at ?? '')) {
+            return JSON.stringify({ error: "A schedule needs `at` as 'YYYY-MM-DDTHH:mm' (Dallas time)." });
+          }
+          const when = how === 'now' ? 'now' : `${(at ?? '').slice(0, 16).replace('T', ' at ')} Dallas time`;
+          if (confirmed !== true) {
+            const accounts = await listAccounts();
+            const missing = picked.filter((p) => !accounts.some((a) => a.platform === p && a.active));
+            return JSON.stringify({
+              preview: true,
+              nothing_posted: true,
+              would_publish: when,
+              on: picked,
+              not_connected: missing,
+              text: content,
+              media: media_urls ?? [],
+              next: missing.length
+                ? `These accounts are not connected: ${missing.join(', ')}. Connect them at /crm/social or drop them, then preview again.`
+                : 'Show the person this exact text, the accounts and the time. If they say yes, call again with the same inputs and confirmed: true.',
+            });
+          }
+          const result = await createPost({ content: content.trim(), platforms: picked, mode: how, at: how === 'schedule' ? (at ?? '').slice(0, 16) : undefined, timezone: 'America/Chicago', mediaUrls: (media_urls ?? []).filter((u) => u.startsWith('https://')) });
+          return JSON.stringify({ done: true, publishes: when, ...result });
+        }),
+    );
+
+    server.registerTool(
+      'social_cancel_post',
+      {
+        description:
+          'Cancel a post that is scheduled and has not gone out. TWO STEPS like social_schedule_post: call without confirmed to see which post it is, tell the person, and only after their yes call again with confirmed: true. Get the id from social_overview. A published post cannot be cancelled here.',
+        inputSchema: z.object({
+          id: z.string().describe('The post id from social_overview.'),
+          confirmed: z.boolean().optional().describe('Set true only after the person has said yes to cancelling this post.'),
+        }),
+      },
+      async ({ id, confirmed }) =>
+        run(async () => {
+          if (!zernioConfigured()) return JSON.stringify({ configured: false, message: 'Social media is not switched on: ZERNIO_API_KEY is not set for this site.' });
+          if (confirmed !== true) {
+            const post = (await listPosts(100)).find((p) => p.id === id);
+            if (!post) return JSON.stringify({ error: 'No post with that id is on the calendar.' });
+            return JSON.stringify({ preview: true, nothing_cancelled: true, post, next: 'Tell the person which post this is. If they say yes, call again with confirmed: true.' });
+          }
+          return JSON.stringify(await cancelPost(id));
         }),
     );
 
