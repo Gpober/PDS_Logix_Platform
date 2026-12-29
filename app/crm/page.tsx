@@ -3,7 +3,7 @@ import { getHomeData, dallasToday } from '@/lib/crm/home';
 import { createServerSupabase } from '@/lib/supabase/server';
 import { HomeView } from '@/components/crm/HomeView';
 import { redirect } from 'next/navigation';
-import { welcomeSeen } from '@/lib/crm/setup';
+import { getSetupSteps, welcomeSeen } from '@/lib/crm/setup';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +12,10 @@ export default async function CrmHome() {
   const me = await getCurrentProfile();
   if (me?.id && !(await welcomeSeen(me.id))) redirect('/crm/welcome');
 
-  const [profile, data, sb] = await Promise.all([Promise.resolve(me), getHomeData(), createServerSupabase()]);
+  const owner = me?.role === 'owner' || me?.role === 'admin';
+  // The setup checks get a short budget here so they can never slow the home page down.
+  const [profile, data, sb, steps] = await Promise.all([Promise.resolve(me), getHomeData(), createServerSupabase(), owner ? getSetupSteps(2500).catch(() => []) : Promise.resolve([])]);
+  const todo = steps.filter((s) => !s.done && !s.waiting).map((s) => s.title);
   const { data: auth } = await sb.auth.getUser();
   const meta = (auth.user?.user_metadata ?? {}) as { full_name?: string; name?: string };
   // Some profiles were created with the email as the name; prefer a real one.
@@ -21,5 +24,5 @@ export default async function CrmHome() {
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const isOwner = profile?.role === 'owner' || profile?.role === 'admin';
 
-  return <HomeView data={data} first={fullName.split(' ')[0]} greeting={greeting} isOwner={isOwner} />;
+  return <HomeView data={data} first={fullName.split(' ')[0]} greeting={greeting} isOwner={isOwner} todo={todo} />;
 }
