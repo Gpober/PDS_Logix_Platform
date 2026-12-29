@@ -58,7 +58,10 @@ export async function getForecastAnchor(): Promise<ForecastAnchor> {
   // live capture. It's tied to the specific Friday, so it locks for the week
   // and a new Friday (Saturday) starts fresh.
   const { data: snap } = await supabase.from('cash_balance_snapshots').select('*').eq('friday_date', friday).maybeSingle();
-  if (snap) {
+  // A books-sourced snapshot is NOT locked: books change all week (receipts
+  // posted after the first visit were being ignored), so it is re-read below.
+  // Only a typed balance or a live bank capture locks for the week.
+  if (snap && (snap as { source: string }).source !== 'books') {
     const s = snap as { balance: number; source: ForecastAnchor['source']; captured_at: string };
     return { date: friday, balance: Number(s.balance), source: s.source, capturedAt: s.captured_at };
   }
