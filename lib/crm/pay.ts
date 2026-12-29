@@ -56,12 +56,38 @@ export interface PayPeriod {
   payDate: string; // the Friday this period is paid (end + 9 days)
 }
 
-// First 2nd/17th on or after the given day; a Saturday/Sunday moves to Monday.
+// US bank holidays (Federal Reserve calendar): a pay date never lands on one.
+function nthWeekday(y: number, m: number, dow: number, n: number): number {
+  const first = new Date(Date.UTC(y, m, 1)).getUTCDay();
+  return Date.UTC(y, m, 1 + ((dow - first + 7) % 7) + (n - 1) * 7);
+}
+function lastMonday(y: number, m: number): number {
+  const last = new Date(Date.UTC(y, m + 1, 0));
+  return Date.UTC(y, m, last.getUTCDate() - ((last.getUTCDay() + 6) % 7));
+}
+function bankHolidays(y: number): Set<string> {
+  const fixed = [[0, 1], [5, 19], [6, 4], [10, 11], [11, 25]].map(([m, d]) => {
+    const t = Date.UTC(y, m, d);
+    return new Date(t).getUTCDay() === 0 ? t + MS_DAY : t; // Sunday -> Monday; Saturday is not moved
+  });
+  return new Set([
+    ...fixed,
+    nthWeekday(y, 0, 1, 3), nthWeekday(y, 1, 1, 3), lastMonday(y, 4),
+    nthWeekday(y, 8, 1, 1), nthWeekday(y, 9, 1, 2), nthWeekday(y, 10, 4, 4),
+  ].map(fromUtc));
+}
+
+// First 2nd/17th on or after the given day, moved to the next business day when
+// it falls on a weekend or bank holiday.
 function semiMonthlyPayDate(onOrAfter: string): string {
   const [y, m, d] = onOrAfter.split('-').map(Number);
-  const cand = d <= 2 ? Date.UTC(y, m - 1, 2) : d <= 17 ? Date.UTC(y, m - 1, 17) : Date.UTC(y, m, 2);
-  const dow = new Date(cand).getUTCDay();
-  return fromUtc(cand + (dow === 6 ? 2 : dow === 0 ? 1 : 0) * MS_DAY);
+  let t = d <= 2 ? Date.UTC(y, m - 1, 2) : d <= 17 ? Date.UTC(y, m - 1, 17) : Date.UTC(y, m, 2);
+  for (;;) {
+    const dow = new Date(t).getUTCDay();
+    const iso = fromUtc(t);
+    if (dow !== 0 && dow !== 6 && !bankHolidays(Number(iso.slice(0, 4))).has(iso)) return iso;
+    t += MS_DAY;
+  }
 }
 
 function build(group: PayGroup, index: number): PayPeriod {
