@@ -32,6 +32,7 @@ export type SocialPost = {
   status: string;
   content: string;
   scheduledFor: string | null;
+  publishedAt: string | null;
   platforms: { platform: string; status: string; url: string | null }[];
 };
 export type SocialResults = {
@@ -165,10 +166,29 @@ export async function listPosts(limit = 20): Promise<SocialPost[]> {
   return ((data?.posts || []) as Json[]).map((p) => ({
     id: String(p._id),
     status: String(p.status),
-    content: String(p.content || '').slice(0, 200),
+    content: String(p.content || '').slice(0, 600),
     scheduledFor: p.scheduledFor || null,
+    publishedAt: p.publishedAt || null,
     platforms: ((p.platforms || []) as Json[]).map((x) => ({ platform: String(x.platform), status: String(x.status), url: x.platformPostUrl || null })),
   }));
+}
+
+/** Remove a post that has not gone out yet. A published post is refused here:
+ *  taking something down from a platform is a different, public act. */
+export async function cancelPost(id: string): Promise<{ cancelled: true; content: string; scheduledFor: string | null }> {
+  if (!/^[a-zA-Z0-9_-]{6,64}$/.test(id)) throw new Error('That is not a post id.');
+  const profileId = await getProfileId({ create: false });
+  const { data } = await call('GET', `/posts/${id}`);
+  const post = (data?.post ?? data) as Json;
+  if (!post?._id) throw new Error('That post was not found.');
+  const owner = String(post.profileId?._id ?? post.profileId ?? '');
+  if (profileId && owner && owner !== profileId) throw new Error('That post does not belong to PDS.');
+  const status = String(post.status);
+  if (!['scheduled', 'draft', 'pending_approval', 'cancelled'].includes(status)) {
+    throw new Error(`That post is ${status}, so it cannot be cancelled from here.`);
+  }
+  await call('DELETE', `/posts/${id}`);
+  return { cancelled: true, content: String(post.content || '').slice(0, 200), scheduledFor: post.scheduledFor || null };
 }
 
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);

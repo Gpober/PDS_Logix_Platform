@@ -412,6 +412,36 @@ export const ASSISTANT_TOOLS: Anthropic.Tool[] = [
     },
   },
   {
+    name: 'schedule_social_post',
+    description:
+      "PROPOSE a social media post — to schedule for a date and time, or to publish now. Does NOT post: the person sees the exact wording, the accounts and the time on a card and must press Confirm. Call social_media first to see which accounts are connected and what is already on the calendar, so you do not double-book a day. Write the post text exactly as it should appear, in the company's voice: factual, no invented customer quotes, numbers or guarantees. `platforms` are the connected accounts to post to. For a schedule give `at` as a local Dallas date-time 'YYYY-MM-DDTHH:mm'. To plan a week or a month, propose one post per call. Never say a post is scheduled until the person has confirmed it.",
+    input_schema: {
+      type: 'object',
+      properties: {
+        content: { type: 'string', description: 'The post text, exactly as it will appear.' },
+        platforms: { type: 'array', items: { type: 'string' }, description: "Accounts to post to, e.g. ['facebook','instagram','linkedin']." },
+        mode: { type: 'string', enum: ['schedule', 'now'], description: "'schedule' (default) or 'now'." },
+        at: { type: 'string', description: "When to publish, Dallas time, 'YYYY-MM-DDTHH:mm'. Required for a schedule." },
+        media_urls: { type: 'array', items: { type: 'string' }, description: 'Optional https links to images or a video.' },
+      },
+      required: ['content', 'platforms'],
+    },
+  },
+  {
+    name: 'cancel_social_post',
+    description:
+      "PROPOSE cancelling a post that is scheduled and has not gone out. Does NOT cancel: the person must press Confirm. Get the post id from social_media, and pass the post's text and time so the card shows exactly what is being cancelled. A post that is already published cannot be cancelled from here.",
+    input_schema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'The post id from social_media.' },
+        content: { type: 'string', description: "The post's text, for the confirmation card." },
+        scheduled_for: { type: 'string', description: 'When it was due to go out, for the confirmation card.' },
+      },
+      required: ['id'],
+    },
+  },
+  {
     name: 'attention_check',
     description:
       "WHAT NEEDS ATTENTION RIGHT NOW — runs the same threshold checks as the morning Heartbeat, live: finished work never invoiced, receivables gone late, leads sitting untouched, and similar. Returns each signal as one plain line with the rows behind it. Use for 'what should I worry about', 'what's slipping', 'anything I'm missing', or to open a daily briefing. An empty list means nothing crossed a threshold — say that plainly.",
@@ -420,7 +450,7 @@ export const ASSISTANT_TOOLS: Anthropic.Tool[] = [
   {
     name: 'social_media',
     description:
-      "The company's SOCIAL MEDIA: which accounts are connected, the most recent and upcoming posts with their status, and results for the last N days (posts published, impressions, reach, likes, comments, shares, clicks) with the best post. Use for 'how are our posts doing', 'what's scheduled', 'which accounts are connected'. Read-only: to publish or schedule, send them to Marketing > Social Media (/crm/social), where a person reviews the post before it goes out.",
+      "The company's SOCIAL MEDIA: which accounts are connected, the most recent and upcoming posts with their status, and results for the last N days (posts published, impressions, reach, likes, comments, shares, clicks) with the best post. Use for 'how are our posts doing', 'what's scheduled', 'which accounts are connected'. Also returns what is scheduled, with ids. To add a post use schedule_social_post; to remove one use cancel_social_post. Both wait for the person's Confirm.",
     input_schema: {
       type: 'object',
       properties: { days: { type: 'number', description: 'Results window in days (default 30, max 90).' } },
@@ -805,6 +835,8 @@ export const TOOL_LABELS: Record<string, string> = {
   attention_check: 'Checking what needs attention',
   recruiting: 'Reading the recruiting pipeline',
   social_media: 'Reading social media',
+  schedule_social_post: 'Preparing a social post',
+  cancel_social_post: 'Preparing to cancel a post',
   cash_flow: 'Building the cash-flow statement',
   cash_calendar: 'Reading the cash calendar',
   cash_forecast: 'Forecasting cash',
@@ -845,6 +877,9 @@ export const ACTION_TOOLS = [
   'import_staff',
   'import_time',
   'import_car_count',
+  // Public once sent, so a person reads the exact wording first.
+  'schedule_social_post',
+  'cancel_social_post',
   // Pulls rather than pushes, so nothing in QuickBooks changes — but it rewrites
   // the ledger every report reads from and can run for minutes, which is enough
   // to deserve a confirmation rather than firing on a stray question.
@@ -1364,10 +1399,12 @@ async function dispatch(name: string, input: Json): Promise<unknown> {
         return { configured: false, message: 'Social media isn’t connected yet — the posting key is missing. Open Marketing > Social Media for setup.' };
       }
       const days = clamp(input.days, 30, 90);
-      const [accounts, posts, results] = await Promise.all([listAccounts(), listPosts(15), getResults(days)]);
+      const [accounts, posts, results] = await Promise.all([listAccounts(), listPosts(100), getResults(days)]);
       return {
         accounts: accounts.map((a) => ({ platform: a.platform, username: a.username, active: a.active })),
-        recent_posts: posts,
+        today_dallas: new Date().toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }),
+        scheduled_posts: posts.filter((p) => p.status === 'scheduled').map((p) => ({ id: p.id, scheduled_for: p.scheduledFor, content: p.content, platforms: p.platforms.map((x) => x.platform) })),
+        recent_posts: posts.filter((p) => p.status !== 'scheduled').slice(0, 15),
         results_window_days: days,
         results,
         manage_at: '/crm/social',
@@ -1504,6 +1541,8 @@ async function dispatch(name: string, input: Json): Promise<unknown> {
     case 'import_staff':
     case 'import_time':
     case 'import_car_count':
+    case 'schedule_social_post':
+    case 'cancel_social_post':
       return { error: 'This action must be confirmed by the user; it cannot run directly.' };
 
     default:
