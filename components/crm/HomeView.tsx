@@ -72,7 +72,7 @@ const ASKS = [
   'Which location is behind on units?',
 ];
 
-export function HomeView({ data, first, greeting, isOwner }: { data: HomeData; first: string; greeting: string; isOwner: boolean }) {
+export function HomeView({ data, first, greeting, isOwner, todo = [] }: { data: HomeData; first: string; greeting: string; isOwner: boolean; todo?: string[] }) {
   const p = data.production;
   const b = data.books;
   const goalPct = p.goal > 0 ? Math.min(100, Math.round((p.monthUnits / p.goal) * 100)) : null;
@@ -121,6 +121,16 @@ export function HomeView({ data, first, greeting, isOwner }: { data: HomeData; f
           </div>
         )}
       </header>
+
+      {isOwner && todo.length > 0 && (
+        <Link href="/crm/welcome" className="panel flex flex-col items-center gap-2 px-5 py-4 text-center transition-colors hover:border-tulip/60 sm:flex-row sm:justify-between sm:text-left">
+          <span className="text-sm text-ink">
+            <span className="font-display text-base">{todo.length} thing{todo.length === 1 ? '' : 's'} left to set up</span>
+            <span className="block text-xs text-stone">{todo.join(', ')}</span>
+          </span>
+          <span className="shrink-0 rounded-full bg-tulip px-4 py-2 text-sm font-semibold text-[#08131A]">Open the to-do list</span>
+        </Link>
+      )}
 
       {/* ---------- Headline numbers ---------- */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
