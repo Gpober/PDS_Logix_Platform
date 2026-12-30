@@ -41,17 +41,21 @@ function resolve(key?: string): { key: string; from: string; to: string; label: 
 const chip = (on: boolean) => 'shrink-0 rounded-full px-3 py-1.5 text-sm ' + (on ? 'bg-tulip text-ivory' : 'border border-line text-stone hover:border-ink');
 
 /** One line of numbers that reads on a phone and lines up on a desktop. */
-function Stats({ photos, retakes, crs, hours, perHour }: { photos: number; retakes: number; crs: number; hours: number; perHour: number | null }) {
+const usd2 = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n);
+
+function Stats({ photos, retakes, crs, hours, perHour, rate, pay }: { photos: number; retakes: number; crs: number; hours: number; perHour: number | null; rate?: string | null; pay?: number | null }) {
   const cell = (label: string, value: string) => (
     <div className="min-w-0"><div className="text-[11px] uppercase tracking-wider text-stone">{label}</div><div className="tabular-nums text-ink">{value}</div></div>
   );
   return (
-    <div className="grid grid-cols-5 gap-2 text-sm sm:w-[26rem]">
+    <div className="grid grid-cols-4 gap-x-2 gap-y-2 text-sm sm:w-[36rem] sm:grid-cols-7">
       {cell('Photos', photos ? n0(photos) : '—')}
       {cell('Retakes', retakes ? n0(retakes) : '—')}
       {cell('CRs', crs ? n0(crs) : '—')}
       {cell('Hours', hours ? h1(hours) : '—')}
       {cell('Per hr', perHour != null ? String(perHour) : '—')}
+      {cell('Rate', rate ?? '—')}
+      {cell('Pay', pay != null ? usd2(pay) : '—')}
     </div>
   );
 }
@@ -76,9 +80,9 @@ export default async function ProductionPage({ searchParams }: { searchParams: P
   const res = await getTracker({ from: per.from, to: per.to });
   if (res.status === 'error') return <Empty>Couldn’t read production: {res.message}</Empty>;
 
-  const t = res.locations.reduce((a, l) => ({ photos: a.photos + l.photos, crs: a.crs + l.crs, hours: a.hours + l.hours, retakes: a.retakes + l.retakes }), { photos: 0, crs: 0, hours: 0, retakes: 0 });
+  const t = res.locations.reduce((a, l) => ({ photos: a.photos + l.photos, crs: a.crs + l.crs, hours: a.hours + l.hours, retakes: a.retakes + l.retakes, pay: a.pay + l.pay }), { photos: 0, crs: 0, hours: 0, retakes: 0, pay: 0 });
   const href = (p: string, v: string) => `/crm/production?p=${p}&v=${v}`;
-  const bucketStats = (b: TrackerBucket) => ({ photos: b.photos, retakes: b.retakes, crs: b.crs, hours: b.hours, perHour: b.perHour });
+  const bucketStats = (b: TrackerBucket) => ({ photos: b.photos, retakes: b.retakes, crs: b.crs, hours: b.hours, perHour: b.perHour, pay: b.pay });
   const buckets = view === 'daily' ? res.days : res.weeks;
 
   return (
@@ -92,12 +96,13 @@ export default async function ProductionPage({ searchParams }: { searchParams: P
         {VIEWS.map((v) => <Link key={v.key} href={href(per.key, v.key)} className={chip(view === v.key)}>{v.label}</Link>)}
       </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 sm:gap-3">
         {[
           ['Photos', n0(t.photos), t.retakes ? `${n0(t.retakes)} retakes` : ''],
           ['Condition reports', n0(t.crs), ''],
           ['Hours', t.hours ? h1(t.hours) : '—', ''],
           ['Per hour', t.hours ? String(Math.round(((t.photos + t.crs) / t.hours) * 10) / 10) : '—', 'photos + CRs'],
+          ['Pay', t.pay ? usd2(t.pay) : '—', 'at each person’s rate'],
         ].map(([label, value, sub]) => (
           <div key={label} className="rounded-2xl border border-line bg-white px-3 py-3 text-center">
             <div className="text-[11px] uppercase tracking-wider text-stone">{label}</div>
@@ -107,6 +112,7 @@ export default async function ProductionPage({ searchParams }: { searchParams: P
         ))}
       </div>
       {res.hoursNote && <p className="rounded-xl bg-ivory px-3 py-2 text-center text-sm text-stone">{res.hoursNote}</p>}
+      {res.ratesNote && <p className="rounded-xl bg-ivory px-3 py-2 text-center text-sm text-stone">{res.ratesNote}</p>}
 
       {view !== 'total' && (
         buckets.length === 0
@@ -119,13 +125,16 @@ export default async function ProductionPage({ searchParams }: { searchParams: P
       {view === 'total' && res.locations.length === 0 && <Empty>Nothing recorded for {per.label.toLowerCase()} yet.</Empty>}
       {view === 'total' && res.locations.map((loc) => (
         <section key={loc.location} className="rounded-2xl border border-line bg-white px-4 pb-1 pt-3 sm:px-5">
-          <h2 className="font-display text-lg text-ink">{loc.location === NO_LOCATION ? 'Hours only' : loc.location}</h2>
+          <div className="flex items-baseline justify-between gap-2">
+            <h2 className="font-display text-lg text-ink">{loc.location === NO_LOCATION ? 'Hours only' : loc.location}</h2>
+            {loc.pay > 0 && <span className="text-sm text-stone">{usd2(loc.pay)}</span>}
+          </div>
           {loc.people.map((x) => <Row key={x.name} title={x.name} stats={x} />)}
         </section>
       ))}
 
       <p className="text-center text-xs text-stone">
-        {per.label} · {res.productionLabel}. Photos count each package once; retakes are apart. Weeks run Thursday to Wednesday, like pay.
+        {per.label} · {res.productionLabel}. Pay is every entry at the piece rate plus hours at the hourly rate, as on the Pay page, before Manheim’s count is applied. Photos count each package once; retakes are apart. Weeks run Thursday to Wednesday, like pay.
         {' '}<Link href="/crm/production/recon" className="underline">Month-end recon</Link> · <Link href="/crm/production/goals" className="underline">Goals &amp; import</Link>
       </p>
     </div>

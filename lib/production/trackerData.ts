@@ -1,10 +1,11 @@
 import { readProduction, type ProductionRead } from './source';
 import { readTimeClocks } from '@/lib/connecteam/timeclock';
-import { buildBuckets, buildTracker, type TrackerBucket, type TrackerClock, type TrackerLocation, type TrackerProd } from './tracker';
+import { createServiceSupabase, serviceConfigured } from '@/lib/supabase/service';
+import { buildBuckets, buildTracker, type TrackerBucket, type TrackerClock, type TrackerLocation, type TrackerProd, type TrackerRate } from './tracker';
 
 export type TrackerResult =
   | { status: 'error'; message: string }
-  | { status: 'ok'; locations: TrackerLocation[]; days: TrackerBucket[]; weeks: TrackerBucket[]; productionLabel: string; hoursNote: string | null };
+  | { status: 'ok'; locations: TrackerLocation[]; days: TrackerBucket[]; weeks: TrackerBucket[]; productionLabel: string; hoursNote: string | null; ratesNote: string | null };
 
 const CHICAGO = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' });
 /** The calendar day in Central time, which is how the crews and Manheim count a day. */
@@ -41,13 +42,26 @@ export async function getTracker(range: { from: string; to: string }): Promise<T
     }
     if (!clock.length) hoursNote = 'No clocked hours in this window yet.';
   }
+
+  // Pay rates are on the Team page: a piece rate, an hourly rate, or both.
+  let rates: TrackerRate[] = [];
+  let ratesNote: string | null = null;
+  if (!serviceConfigured()) ratesNote = 'Rates and pay are not available: the database key is not set.';
+  else {
+    const { data, error } = await createServiceSupabase().from('staff').select('name, unit_rate, hourly_rate').eq('is_active', true);
+    if (error) ratesNote = `Rates and pay could not be read: ${error.message}`;
+    else rates = ((data ?? []) as { name: string | null; unit_rate: number | null; hourly_rate: number | null }[])
+      .filter((s) => s.name)
+      .map((s) => ({ name: s.name as string, unit: s.unit_rate != null ? Number(s.unit_rate) : null, hourly: s.hourly_rate != null ? Number(s.hourly_rate) : null }));
+  }
   const degraded = prod.find((p) => p.degraded);
   return {
     status: 'ok',
-    locations: buildTracker(production, clock),
-    days: buildBuckets(production, clock, 'day'),
-    weeks: buildBuckets(production, clock, 'week'),
+    locations: buildTracker(production, clock, rates),
+    days: buildBuckets(production, clock, 'day', rates),
+    weeks: buildBuckets(production, clock, 'week', rates),
     productionLabel: prod.map((p) => p.label).join(' + ') + (degraded ? ' (today is from the copy: live was unavailable)' : ''),
     hoursNote,
+    ratesNote,
   };
 }
