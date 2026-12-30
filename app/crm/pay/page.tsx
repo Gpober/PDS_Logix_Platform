@@ -182,10 +182,6 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
         />
       </div>
 
-      {active.length > 0 && (
-        <p className="mb-3 text-center text-sm text-stone">Tap a person to see their hours and units, day by day.</p>
-      )}
-
       {active.length === 0 ? (
         <Empty>No hours or units logged for this pay date yet.</Empty>
       ) : (
@@ -251,7 +247,6 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
                 <div className="text-xs text-stone">
                   {[r.hourly_rate != null ? `${usd(r.hourly_rate)}/hr` : null, r.unit_rate != null ? `${usd(r.unit_rate)}/unit` : null, r.salary_per_check != null ? `${usd(r.salary_per_check)}/check` : null].filter(Boolean).join(' · ') || 'no rate set'}
                 </div>
-                <a href={detailHref(r)} className="mt-2 inline-block rounded-full border border-tulip/60 px-3 py-1.5 text-xs font-medium text-tulip transition-colors hover:bg-tulip/10">See each day ›</a>
               </Td>
               <Td>{r.payroll_group ?? 'A'}</Td>
               <Td><a href={detailHref(r)} className="underline decoration-dotted underline-offset-4 hover:text-tulip">{r.hours}</a></Td>
