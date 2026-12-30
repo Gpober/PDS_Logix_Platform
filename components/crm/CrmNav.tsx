@@ -41,6 +41,7 @@ const groups = [
     { href: '/crm/documents', label: 'Documents' },
   ] },
   { key: 'marketing', label: 'Marketing', items: [
+    { href: '/crm/marketing', label: 'Overview' },
     { href: '/crm/social', label: 'Social Media' },
   ] },
   { key: 'ops', label: 'Operations', items: [

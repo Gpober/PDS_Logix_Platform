@@ -40,6 +40,8 @@ export type SocialResults = {
   totals: { posts: number; reach: number; views: number; engagements: number; engagementRate: number | null };
   platforms: { platform: string; posts: number; reach: number; views: number; engagements: number; engagementRate: number | null }[];
   posts: { id: string; platform: string; publishedAt: string | null; content: string; url: string | null; engagements: number; reach: number; views: number }[];
+  /** Every post with results in the window (up to 100), best first. `posts` is the top ten of these. */
+  allPosts?: { id: string; platform: string; publishedAt: string | null; content: string; url: string | null; engagements: number; reach: number; views: number }[];
 };
 
 export function zernioConfigured(): boolean {
@@ -241,5 +243,6 @@ export async function getResults(days = 30): Promise<SocialResults> {
     totals: { ...totals, engagementRate: rate(totals.engagements, totals.reach) },
     platforms,
     posts: posts.sort((a, b) => b.engagements - a.engagements).slice(0, 10),
+    allPosts: posts,
   };
 }
