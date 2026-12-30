@@ -287,3 +287,28 @@ export async function getCashCalendar(range?: { from?: string; to?: string }): P
 export async function refreshBooks(): Promise<Result<{ ok?: boolean; syncedLines?: number }>> {
   return request('POST', '/api/partner/refresh-qbo');
 }
+
+
+// ---- Bank statements -------------------------------------------------------
+// The one statement reader lives in I AM CFO (lib/statements/readStatement);
+// PDS asks it, it never reads a statement itself. Read-only.
+
+export interface IamcfoStatementFile {
+  id: string;
+  bank_account: string;
+  period_start: string | null;
+  period_end: string | null;
+  file_name: string;
+  verified_at: string | null;
+}
+
+export async function listStatements(): Promise<Result<{ client: string; statements: IamcfoStatementFile[] }>> {
+  return request('GET', '/api/partner/statements');
+}
+
+export async function verifyStatementFile(
+  fileId: string,
+  opts: { find?: string[]; includeVerifiedLines?: boolean } = {},
+): Promise<Result<Record<string, unknown>>> {
+  return request('POST', '/api/partner/statements', { fileId, ...opts });
+}

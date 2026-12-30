@@ -43,6 +43,8 @@ import {
   getBills,
   getDuplicateInvoices,
   getInvoices,
+  listStatements,
+  verifyStatementFile,
 } from '@/lib/integrations/iamcfo';
 import {
   getAccountBreakdown,
@@ -311,6 +313,19 @@ const ALL_TOOLS: Anthropic.Tool[] = [
       type: 'object',
       properties: { number: { type: 'string', description: 'The invoice number, e.g. 5955.' } },
       required: ['number'],
+    },
+  },
+  {
+    name: 'statement_check',
+    description:
+      "READ A BANK STATEMENT, proven line by line, with the same reader as I AM CFO. With no file_id it lists the statements on file (account, period). With a file_id it reads that statement, proves every line against the statement's own running balances and printed totals, repairs only misreads those balances prove (each repair is listed), tags lines by how the money moved (Apple Cash, Gusto, Zelle ...) with totals per tag, and says what is still unproven. Pass find (e.g. ['apple cash','i am cfo']) to get every line containing that text or tag. Use for 'show the Apple Cash payments in August', 'does the November statement tie', 'what is unproven on the 7435 statement'. Read-only: nothing is posted.",
+    input_schema: {
+      type: 'object',
+      properties: {
+        file_id: { type: 'string', description: 'A statement id from the list. Omit to list the statements on file.' },
+        find: { type: 'array', items: { type: 'string' }, description: 'Search text or tag names (apple_cash, gusto, zelle, venmo, cash_app, paypal, wire, check, card, transfer, fee).' },
+        include_verified_lines: { type: 'boolean', description: 'Also return every verified line. Default: only the lines that failed.' },
+      },
     },
   },
   {
@@ -1193,6 +1208,20 @@ async function dispatch(name: string, input: Json): Promise<unknown> {
         retakes_recorded: crew.groups.find((g) => g.department === 'Retakes')?.recorded ?? 0,
         source: 'I AM CFO ledger (billed) and the synced production copy (recorded)',
       };
+    }
+    case 'statement_check': {
+      const fileId = typeof input.file_id === 'string' ? input.file_id.trim() : '';
+      if (!fileId) {
+        const list = await listStatements();
+        if (list.status === 'not_configured') return BOOKS_NOT_CONFIGURED;
+        if (list.status === 'error') return { error: list.message };
+        return { statements: list.data.statements, source: 'I AM CFO statement register' };
+      }
+      const find = Array.isArray(input.find) ? (input.find as unknown[]).filter((x): x is string => typeof x === 'string').slice(0, 10) : undefined;
+      const res = await verifyStatementFile(fileId, { find, includeVerifiedLines: input.include_verified_lines === true });
+      if (res.status === 'not_configured') return BOOKS_NOT_CONFIGURED;
+      if (res.status === 'error') return { error: res.message };
+      return { ...res.data, source: 'I AM CFO statement reader (shared)' };
     }
     case 'get_invoices': {
       const number = typeof input.number === 'string' && input.number.trim() ? input.number.trim() : undefined;
