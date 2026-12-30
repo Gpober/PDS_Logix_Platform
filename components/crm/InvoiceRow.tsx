@@ -2,13 +2,15 @@
 
 import Link from 'next/link';
 import { Fragment, useState } from 'react';
+import { CrewBreakdown } from '@/components/crm/CrewBreakdown';
+import type { InvoiceCrew } from '@/lib/production/invoiceCrew';
 
 const usd2 = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n);
 const fd = (d: string | null) => (d ? new Date(`${d.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '');
 
 interface Line { description: string | null; product: string | null; klass: string | null; qty: number; rate: number; amount: number }
 interface Payment { date: string | null; amount: number; reference: string | null; reversed: boolean }
-interface Detail { memo: string | null; lines: Line[]; payments: Payment[] }
+interface Detail { memo: string | null; lines: Line[]; payments: Payment[]; crew: InvoiceCrew | null }
 
 export interface InvoiceRowData {
   number: string; customer: string; location: string | null; date: string; due: string | null;
@@ -80,6 +82,7 @@ export function InvoiceRow({ inv }: { inv: InvoiceRowData }) {
                     ))}
                   </div>
                 )}
+                {detail.crew ? <CrewBreakdown crew={detail.crew} /> : null}
                 {detail.payments.length > 0 && (
                   <div className="border-t border-line pt-2 text-xs text-stone">
                     {detail.payments.map((p, i) => (

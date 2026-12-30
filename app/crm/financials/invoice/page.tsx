@@ -4,6 +4,8 @@ import { getInvoiceDetail } from '@/lib/integrations/pdsbooks';
 import { Empty } from '@/components/crm/ui';
 import { BooksNote, Kpi, usd2 } from '@/components/crm/FinReport';
 import { ExportButton } from '@/components/crm/ExportButton';
+import { CrewBreakdown } from '@/components/crm/CrewBreakdown';
+import { getInvoiceCrew } from '@/lib/production/invoiceCrew';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,6 +23,7 @@ export default async function InvoicePage({ searchParams }: { searchParams: Prom
   if (!d) return <Empty>There is no invoice numbered {n} in the books.</Empty>;
   const paid = Math.round((d.total - d.balance) * 100) / 100;
   const billed = d.lines.filter((l) => l.amount !== 0);
+  const crew = await getInvoiceCrew(d).catch(() => null);
 
   return (
     <div className="space-y-6">
@@ -75,6 +78,13 @@ export default async function InvoicePage({ searchParams }: { searchParams: Prom
           </table>
         </div>
       )}
+
+      {crew ? (
+        <div className="rounded-2xl border border-line bg-white p-4">
+          <h3 className="mb-1 text-center font-display text-lg">Writers and photographers</h3>
+          <CrewBreakdown crew={crew} />
+        </div>
+      ) : null}
 
       <div>
         <h3 className="mb-3 text-center font-display text-lg">Payments applied</h3>
