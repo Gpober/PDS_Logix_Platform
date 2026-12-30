@@ -8,7 +8,7 @@ import { canonicalPerson } from './personName.ts';
 export interface TrackerProd { location: string; staff_name: string | null; service_type: string | null; day?: string }
 export interface TrackerClock { name: string; hours: number; day?: string }
 /** What a person is paid: per piece, per hour, or both. Names are the Team page's. */
-export interface TrackerRate { name: string; unit: number | null; hourly: number | null }
+export interface TrackerRate { name: string; unit: number | null; hourly: number | null; title?: string | null }
 
 export interface TrackerPerson {
   name: string;
@@ -25,7 +25,7 @@ export interface TrackerPerson {
   department: Department;
 }
 
-export type Department = 'Photography' | 'Condition Reports' | 'Other';
+export type Department = 'Photography' | 'Condition Reports' | 'Detailing' | 'Other';
 export interface TrackerDept { name: Department; photos: number; retakes: number; crs: number; hours: number; perHour: number | null; pay: number; people: TrackerPerson[] }
 
 export interface TrackerLocation {
@@ -45,6 +45,15 @@ export const NO_LOCATION = 'Hours only (no production in this period)';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
+/** The work they did decides it; with no entries yet, their job title on the Team page does. */
+export function departmentOf(p: { photos: number; retakes: number; crs: number }, rate?: TrackerRate): Department {
+  if (p.crs + p.photos + p.retakes > 0) return p.crs > p.photos + p.retakes ? 'Condition Reports' : 'Photography';
+  const title = (rate?.title ?? '').toLowerCase();
+  if (title.includes('detail')) return 'Detailing';
+  if (title.includes('inspector') && !title.includes('photo')) return 'Condition Reports';
+  return rate?.hourly || title.includes('photo') ? 'Photography' : 'Other';
+}
+
 export function sumDept(name: Department, ps: TrackerPerson[]): TrackerDept {
   const photos = ps.reduce((t, p) => t + p.photos, 0), crs = ps.reduce((t, p) => t + p.crs, 0), hours = r2(ps.reduce((t, p) => t + p.hours, 0));
   return {
@@ -55,7 +64,7 @@ export function sumDept(name: Department, ps: TrackerPerson[]): TrackerDept {
     people: ps,
   };
 }
-const DEPTS: Department[] = ['Photography', 'Condition Reports', 'Other'];
+const DEPTS: Department[] = ['Photography', 'Condition Reports', 'Detailing', 'Other'];
 export function byDepartment(ps: TrackerPerson[]): TrackerDept[] {
   return DEPTS.map((d) => sumDept(d, ps.filter((p) => p.department === d))).filter((d) => d.people.length > 0);
 }
@@ -108,7 +117,7 @@ export function buildTracker(production: TrackerProd[], clock: TrackerClock[], r
     const rate = rateOf(p.name);
     p.rate = rateLabel(rate);
     // A person's department is the work they mostly did; hourly people with no entries are photographers.
-    p.department = p.crs > p.photos + p.retakes ? 'Condition Reports' : p.photos + p.retakes > 0 || rate?.hourly ? 'Photography' : 'Other';
+    p.department = departmentOf(p, rate);
     p.pay = rate && (rate.unit || rate.hourly) ? r2((p.photos + p.retakes + p.crs) * (rate.unit ?? 0) + p.hours * (rate.hourly ?? 0)) : null;
     const w = where.get(p.name);
     const loc = w ? [...w].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0] : NO_LOCATION;
