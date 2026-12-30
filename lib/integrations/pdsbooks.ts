@@ -956,13 +956,14 @@ export async function getCashFlowStatement(range?: { from?: string; to?: string 
 
     // Absolute cash begin/end: roll the known cash anchor forward with the exact
     // ledger movement. Only when the period starts on/after the anchor date.
-    let cashAtBeginning: number | null = null;
-    let cashAtEnd: number | null = null;
-    if (Number.isFinite(CASH_ANCHOR_AMOUNT) && from! >= CASH_ANCHOR_DATE) {
-      const toBeginning = await sumCashMovement(CASH_ANCHOR_DATE, dayBefore(from!));
-      cashAtBeginning = round2(CASH_ANCHOR_AMOUNT + toBeginning);
-      cashAtEnd = round2(cashAtBeginning + netChange);
-    }
+    // Cash on hand comes from the balance sheet, the same bank balances the Balance Sheet tab shows,
+    // not from a rolled-forward anchor (which had drifted far from the bank accounts).
+    const bankTotal = async (asOf: string) => {
+      const bs = await getBalanceSheet(asOf);
+      if (bs.status !== 'ok') return null;
+      return round2(bs.data.assets.filter((l) => /checking|saving|bank|cash/i.test(l.account)).reduce((t, l) => t + l.amount, 0));
+    };
+    const [cashAtBeginning, cashAtEnd] = await Promise.all([bankTotal(dayBefore(from!)), bankTotal(to!)]);
 
     return {
       status: 'ok',

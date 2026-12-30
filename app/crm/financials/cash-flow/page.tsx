@@ -68,6 +68,9 @@ export default async function CashFlowStatementPage({ searchParams }: { searchPa
           <div className="space-y-1.5 text-sm">
             <StatRow label="Cash at beginning" value={usd2(d.cashAtBeginning)} muted href={hBegin} />
             <StatRow label="Net change in cash" value={usd2(d.netChange)} bad={d.netChange < 0} href={hNet} />
+            {Math.abs((d.cashAtEnd ?? 0) - d.cashAtBeginning - d.netChange) >= 1 && (
+              <StatRow label="Not explained by the entries below" value={usd2((d.cashAtEnd ?? 0) - d.cashAtBeginning - d.netChange)} muted bad />
+            )}
             <div className="mt-1 border-t border-line pt-2"><StatRow label="Cash at end" value={usd2(d.cashAtEnd ?? 0)} strong href={hEnd} /></div>
           </div>
         </div>
