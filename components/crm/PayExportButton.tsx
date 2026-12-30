@@ -15,6 +15,8 @@ export interface PayExportRow {
   unitPay: number;
   salaryPay: number;
   total: number;
+  adjust?: number;      // rent held, condition-report pay
+  adjustNote?: string;
   periodStart?: string; // this person's own work period, when a run mixes groups
   periodEnd?: string;
 }
@@ -35,7 +37,7 @@ export function PayExportButton({ rows, periodStart, periodEnd, payDate, group }
     const headers = [
       'First Name', 'Last Name', 'Email', 'Pay Group',
       'Regular Hours', 'Units', 'Hourly Rate', 'Unit Rate',
-      'Hourly Pay', 'Unit Pay', 'Salary', 'Gross Pay',
+      'Hourly Pay', 'Unit Pay', 'Salary', 'Adjustment', 'Adjustment Note', 'Gross Pay',
       'Period Start', 'Period End', 'Pay Date',
     ];
     const body = rows.map((r) => {
@@ -44,7 +46,7 @@ export function PayExportButton({ rows, periodStart, periodEnd, payDate, group }
       return [
         first, last, r.email ?? '', r.payroll_group,
         r.hours, r.units, r.hourly_rate ?? '', r.unit_rate ?? '',
-        r.hourlyPay.toFixed(2), r.unitPay.toFixed(2), r.salaryPay.toFixed(2), r.total.toFixed(2),
+        r.hourlyPay.toFixed(2), r.unitPay.toFixed(2), r.salaryPay.toFixed(2), (r.adjust ?? 0).toFixed(2), r.adjustNote ?? '', r.total.toFixed(2),
         r.periodStart ?? periodStart, r.periodEnd ?? periodEnd, payDate,
       ].map(csvCell).join(',');
     });
