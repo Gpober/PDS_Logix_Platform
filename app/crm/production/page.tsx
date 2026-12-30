@@ -43,38 +43,30 @@ const chip = (on: boolean) => 'shrink-0 rounded-full px-3 py-1.5 text-sm ' + (on
 /** One line of numbers that reads on a phone and lines up on a desktop. */
 const usd2 = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n);
 
-function Stats({ photos, retakes, crs, hours, perHour, rate, pay }: { photos: number; retakes: number; crs: number; hours: number; perHour: number | null; rate?: string | null; pay?: number | null }) {
-  const cell = (label: string, value: string) => (
-    <div className="min-w-0"><div className="text-[11px] uppercase tracking-wider text-stone">{label}</div><div className="tabular-nums text-ink">{value}</div></div>
-  );
-  return (
-    <div className="grid grid-cols-4 gap-x-2 gap-y-2 text-sm sm:w-[36rem] sm:grid-cols-7">
-      {cell('Photos', photos ? n0(photos) : '—')}
-      {cell('Retakes', retakes ? n0(retakes) : '—')}
-      {cell('CRs', crs ? n0(crs) : '—')}
-      {cell('Hours', hours ? h1(hours) : '—')}
-      {cell('Per hr', perHour != null ? String(perHour) : '—')}
-      {cell('Rate', rate ?? '—')}
-      {cell('Pay', pay != null ? usd2(pay) : '—')}
-    </div>
-  );
+type StatProps = { photos: number; retakes: number; crs: number; hours: number; perHour: number | null; rate?: string | null; pay?: number | null };
+
+/** Only what happened, in one quiet line: no dashes for the zeros. */
+function detail({ photos, retakes, crs, hours, perHour, rate }: StatProps): string {
+  return [
+    photos ? `${n0(photos)} photos` : '',
+    retakes ? `${n0(retakes)} retakes` : '',
+    crs ? `${n0(crs)} CRs` : '',
+    hours ? `${h1(hours)} hrs` : '',
+    perHour ? `${perHour} per hr` : '',
+    rate ?? '',
+  ].filter(Boolean).join(' · ');
 }
 
-/** A subtotal or total line: bold, tinted, so it reads apart from the people above it. */
-function TotalRow({ title, stats }: { title: string; stats: Parameters<typeof Stats>[0] }) {
+/** A line with the name and pay on top and the details underneath. Totals are the same, tinted. */
+function Row({ title, sub, stats, total }: { title: string; sub?: string; stats: StatProps; total?: boolean }) {
+  const d = detail(stats);
   return (
-    <div className="-mx-4 flex flex-col gap-1.5 border-t border-line bg-ivory px-4 py-3 font-medium sm:-mx-5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-      <div className="text-ink">{title}</div>
-      <Stats {...stats} />
-    </div>
-  );
-}
-
-function Row({ title, sub, stats }: { title: string; sub?: string; stats: Parameters<typeof Stats>[0] }) {
-  return (
-    <div className="flex flex-col gap-1.5 border-t border-line py-3 first:border-t-0 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0"><div className="truncate font-medium text-ink">{title}</div>{sub && <div className="text-xs text-stone">{sub}</div>}</div>
-      <Stats {...stats} />
+    <div className={total ? '-mx-4 border-t border-line bg-ivory px-4 py-2.5 sm:-mx-5 sm:px-5' : 'border-t border-line py-2.5 first:border-t-0'}>
+      <div className="flex items-baseline justify-between gap-3">
+        <div className={'min-w-0 truncate ' + (total ? 'font-semibold text-ink' : 'font-medium text-ink')}>{title}{sub && <span className="ml-2 text-xs font-normal text-stone">{sub}</span>}</div>
+        <div className={'shrink-0 tabular-nums ' + (total ? 'font-semibold text-ink' : 'text-ink')}>{stats.pay != null ? usd2(stats.pay) : '—'}</div>
+      </div>
+      {d && <div className="mt-0.5 text-xs leading-5 text-stone">{d}</div>}
     </div>
   );
 }
@@ -137,7 +129,7 @@ export default async function ProductionPage({ searchParams }: { searchParams: P
         <section className="rounded-2xl border border-line bg-white px-4 pb-1 pt-3 sm:px-5">
           <h2 className="font-display text-lg text-ink">By department</h2>
           {byDepartment(res.locations.flatMap((l) => l.people)).map((d) => <Row key={d.name} title={d.name} sub={`${d.people.length} ${d.people.length === 1 ? 'person' : 'people'}`} stats={d} />)}
-          <TotalRow title="Total" stats={{ ...t, perHour: t.hours ? Math.round(((t.photos + t.crs) / t.hours) * 100) / 100 : null }} />
+          <Row total title="Total" stats={{ ...t, perHour: t.hours ? Math.round(((t.photos + t.crs) / t.hours) * 100) / 100 : null }} />
         </section>
       )}
       {view === 'total' && res.locations.map((loc) => (
@@ -147,10 +139,10 @@ export default async function ProductionPage({ searchParams }: { searchParams: P
             <div key={d.name} className="mt-2">
               <div className="pt-1 text-xs font-medium uppercase tracking-wider text-tulip">{d.name}</div>
               {d.people.map((x) => <Row key={x.name} title={x.name} stats={x} />)}
-              {loc.departments.length > 1 && <TotalRow title={`${d.name} total`} stats={d} />}
+              {loc.departments.length > 1 && <Row total title={`${d.name} total`} stats={d} />}
             </div>
           ))}
-          <TotalRow title={`${loc.location === NO_LOCATION ? 'Hours only' : loc.location} total`} stats={loc} />
+          <Row total title={`${loc.location === NO_LOCATION ? 'Hours only' : loc.location} total`} stats={loc} />
         </section>
       ))}
 
