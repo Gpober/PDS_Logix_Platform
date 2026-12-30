@@ -5,6 +5,14 @@
       "schedule": "0 8 * * *"
     },
     {
+      "path": "/api/cron/connecteam-sync?days=2",
+      "schedule": "5 * * * *"
+    },
+    {
+      "path": "/api/cron/clock-sync?days=3",
+      "schedule": "15 * * * *"
+    },
+    {
       "path": "/api/cron/heartbeat",
       "schedule": "0 12 * * 1-5"
     }
