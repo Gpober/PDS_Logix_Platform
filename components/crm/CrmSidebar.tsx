@@ -60,9 +60,10 @@ export function CrmSidebar({ menuExtras }: { menuExtras?: React.ReactNode }) {
               {menuExtras && (
                 <>
                   <div className="my-2 border-t border-line" />
-                  <div className="px-2" onClick={() => setOpen(false)}>
-                    {menuExtras}
-                  </div>
+                  {/* Do not close the menu on a tap here: closing removes the Sign out
+                      form from the page before it can submit, so sign-out did nothing
+                      on a phone. Signing out leaves this page anyway. */}
+                  <div className="px-2">{menuExtras}</div>
                 </>
               )}
             </div>
