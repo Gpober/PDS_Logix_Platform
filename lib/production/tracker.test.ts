@@ -58,3 +58,40 @@ test('pay weeks run Thursday to Wednesday and days roll up into them', () => {
   assert.equal(days[0].key, '2026-12-17');
   assert.equal(days.find((d) => d.key === '2026-12-11')!.perHour, 0.63);
 });
+
+test('rate and pay: pieces at the piece rate, hours at the hourly rate, per person and per day', () => {
+  const production = [
+    ...rows(10, 'Manheim Dallas', 'Maximus Matthews', 'Condition Report'),
+    ...rows(4, 'Manheim Dallas', 'Esthefany Delgado', '7 Standard Photos'),
+  ].map((r) => ({ ...r, day: '2026-12-11' }));
+  const clock = [{ name: 'Esthefany Delgado', hours: 8, day: '2026-12-11' }];
+  const rates = [{ name: 'Maximus Matthews', unit: 16, hourly: null }, { name: 'Esthefany Delgado', unit: null, hourly: 16 }];
+  const [dallas] = buildTracker(production, clock, rates);
+  const max = dallas.people.find((p) => p.name === 'Maximus Matthews')!;
+  const est = dallas.people.find((p) => p.name === 'Esthefany Delgado')!;
+  assert.equal(max.rate, '$16.00/pc');
+  assert.equal(max.pay, 160);
+  assert.equal(est.rate, '$16.00/hr');
+  assert.equal(est.pay, 128);
+  assert.equal(dallas.pay, 288);
+  assert.equal(buildBuckets(production, clock, 'day', rates)[0].pay, 288);
+  assert.equal(buildTracker(production, clock)[0].people[0].pay, null); // no rates, no pay
+});
+
+test('departments: people grouped by what they did, with subtotals that add up to the location', () => {
+  const production = [
+    ...rows(10, 'Manheim Dallas', 'Maximus Matthews', 'Condition Report'),
+    ...rows(4, 'Manheim Dallas', 'Esthefany Delgado', '7 Standard Photos'),
+  ];
+  const clock = [{ name: 'Esthefany Delgado', hours: 8 }];
+  const rates = [{ name: 'Maximus Matthews', unit: 16, hourly: null }, { name: 'Esthefany Delgado', unit: null, hourly: 16 }];
+  const [dallas] = buildTracker(production, clock, rates);
+  assert.deepEqual(dallas.departments.map((d) => d.name), ['Photography', 'Condition Reports']);
+  const [photo, cr] = dallas.departments;
+  assert.equal(photo.photos, 4);
+  assert.equal(photo.pay, 128);
+  assert.equal(cr.crs, 10);
+  assert.equal(cr.pay, 160);
+  assert.equal(photo.pay + cr.pay, dallas.pay);
+  assert.equal(dallas.perHour, 1.75);
+});
