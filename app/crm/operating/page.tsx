@@ -45,12 +45,11 @@ export default async function OperatingPage({ searchParams }: { searchParams: Pr
   if (res.status === 'error') return <Empty>Couldn’t read production: {res.message}</Empty>;
 
   const total = res.locations.reduce((t, l) => ({ photos: t.photos + l.photos, crs: t.crs + l.crs, hours: t.hours + l.hours, retakes: t.retakes + l.retakes }), { photos: 0, crs: 0, hours: 0, retakes: 0 });
-  const asOf = res.syncedAt ? new Date(res.syncedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }) : null;
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <CrmHeader title="Operating" />
-      <p className="-mt-2 text-center text-sm text-stone">Photos taken, condition reports written and hours worked, by person and location. Copied from Connecteam every hour.</p>
+      <p className="-mt-2 text-center text-sm text-stone">Photos taken, condition reports written and hours worked, by person and location. Read from Connecteam as it stands.</p>
 
       <div className="flex flex-wrap items-center justify-center gap-2">
         {PERIODS.map((p) => (
@@ -93,7 +92,7 @@ export default async function OperatingPage({ searchParams }: { searchParams: Pr
       ))}
 
       <p className="text-center text-xs text-stone">
-        {per.label} · {res.productionLabel}{asOf ? ` · hours as of ${asOf} ET` : ''}. Photos count each package (7 standard or 15+3) once; retakes are listed apart.
+        {per.label} · {res.productionLabel}. Photos count each package (7 standard or 15+3) once; retakes are listed apart.
         Revenue and pay are on the <Link href="/crm/operating/recon" className="underline">month-end recon</Link>, which compares this to Manheim’s count.
       </p>
     </div>
