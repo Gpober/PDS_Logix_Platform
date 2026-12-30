@@ -704,7 +704,12 @@ export async function getBalanceSheet(asOf?: string): Promise<BooksResult<Balanc
   try {
     const now = new Date();
     const date = asOf ?? `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-${String(now.getUTCDate()).padStart(2, '0')}`;
-    const { data, error } = await db().rpc('get_balance_sheet', { p_org_id: RPC_ORG, p_asof: date });
+    // The prior-year-end sheet is only needed for the income split; ask for both at once.
+    const priorEnd = `${Number(date.slice(0, 4)) - 1}-12-31`;
+    const [{ data, error }, prior] = await Promise.all([
+      db().rpc('get_balance_sheet', { p_org_id: RPC_ORG, p_asof: date }),
+      db().rpc('get_balance_sheet', { p_org_id: RPC_ORG, p_asof: priorEnd }),
+    ]);
     if (error) throw new Error(error.message);
     const d = (data ?? {}) as { assets?: BalanceSheetLine[]; liabilities?: BalanceSheetLine[]; equity?: BalanceSheetLine[]; net_income?: number };
     const assets = (d.assets ?? []).map((l) => ({ account: l.account, amount: num(l.amount) }));
@@ -714,8 +719,6 @@ export async function getBalanceSheet(asOf?: string): Promise<BooksResult<Balanc
     // The ledger holds every year since 2018 and prior years were never closed
     // into Retained Earnings, so the RPC's net income is all-time. Split it at
     // last December 31 so the page can say which part belongs to this year.
-    const priorEnd = `${Number(date.slice(0, 4)) - 1}-12-31`;
-    const prior = await db().rpc('get_balance_sheet', { p_org_id: RPC_ORG, p_asof: priorEnd });
     const priorYearsIncome = prior.error ? 0 : num((prior.data as { net_income?: number } | null)?.net_income);
     const yearToDateIncome = round2(netIncome - priorYearsIncome);
     const totalAssets = round2(assets.reduce((s, l) => s + l.amount, 0));
@@ -880,6 +883,9 @@ export interface CashFlowStatement {
 // range. Used to roll the cash anchor forward to a period's begin/end balance.
 async function sumCashMovement(fromInclusive: string, toInclusive: string): Promise<number> {
   if (toInclusive < fromInclusive) return 0;
+  // The database sums it; the old way downloaded every cash line in the range.
+  const { data, error } = await db().rpc('ledger_cash_movement_v1', { p_from: fromInclusive, p_to: toInclusive, p_org_id: ORG_ID ?? null });
+  if (!error && data !== null && data !== undefined) return num(data);
   const rows = await fetchAll((lo, hi) =>
     scoped(db().from('journal_entry_lines').select('debit,credit'))
       .eq('is_cash_account', true)
