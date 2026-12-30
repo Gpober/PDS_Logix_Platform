@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { getCashFlowStatement } from '@/lib/integrations/pdsbooks';
 import { resolveFinPeriod } from '@/lib/crm/finPeriod';
 import { Empty } from '@/components/crm/ui';
@@ -6,15 +7,32 @@ import { BooksNote, Kpi, PeriodChips, StatRow, usd, usd2 } from '@/components/cr
 
 export const dynamic = 'force-dynamic';
 
-function Lines({ id, title, lines, hrefFor }: { id: string; title: string; lines: { account: string; amount: number }[]; hrefFor: (account: string) => string }) {
+function Lines({ id, title, lines, hrefFor }: { id: string; title: string; lines: { account: string; amount: number; breakdown?: { name: string; amount: number }[] }[]; hrefFor: (account: string) => string }) {
   if (lines.length === 0) return null;
   return (
     <div id={id} className="scroll-mt-4 rounded-2xl border border-line bg-white p-5">
       <p className="mb-2 text-xs uppercase tracking-wider text-stone">{title}</p>
       <div className="space-y-1 border-t border-line pt-2 text-sm">
-        {lines.slice(0, 60).map((l, i) => (
-          <StatRow key={l.account + i} label={l.account} value={usd2(l.amount)} muted bad={l.amount < 0} href={hrefFor(l.account)} />
-        ))}
+        {lines.slice(0, 60).map((l, i) =>
+          l.breakdown?.length ? (
+            <details key={l.account + i} className="group">
+              <summary className="cursor-pointer list-none">
+                <div className="flex items-center justify-between gap-3 text-stone">
+                  <span><span className="mr-1.5 inline-block text-xs transition-transform group-open:rotate-90" aria-hidden>›</span>{l.account} <span className="text-xs">· by customer</span></span>
+                  <span className={'tabular-nums ' + (l.amount < 0 ? 'text-red-600' : '')}>{usd2(l.amount)}</span>
+                </div>
+              </summary>
+              <div className="mb-1 ml-4 mt-1 space-y-1 border-l border-line pl-3">
+                {l.breakdown.map((b) => (
+                  <StatRow key={b.name} label={b.name} value={usd2(b.amount)} muted bad={b.amount < 0} />
+                ))}
+                <Link href={hrefFor(l.account)} className="inline-block pt-1 text-xs text-stone underline decoration-dotted underline-offset-4 hover:text-tulip">See every entry</Link>
+              </div>
+            </details>
+          ) : (
+            <StatRow key={l.account + i} label={l.account} value={usd2(l.amount)} muted bad={l.amount < 0} href={hrefFor(l.account)} />
+          ),
+        )}
       </div>
     </div>
   );

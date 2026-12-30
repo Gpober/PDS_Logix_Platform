@@ -24,13 +24,20 @@ export default async function ApPage() {
       <p className="text-center text-sm text-stone">Accounts payable: what the books carry today</p>
 
       <div className="flex justify-center"><ExportButton raw fileName="PDS payables aging" sheet="Payables" rows={rows.map((r) => ({ Vendor: r.vendor, Current: r.current, '31-60': r.d31_60, '61-90': r.d61_90, '90+': r.d90_plus, Total: r.total }))} /></div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        <Kpi label={differs ? 'Owed per the books' : 'Total owed'} value={usd(owed)} sub={differs ? 'matches the balance sheet · see the entries' : 'See the entries'} href={`/crm/financials/account?account=${encodeURIComponent('Accounts Payable (A/P)')}&back=balance-sheet`} />
-        <Kpi label={differs ? 'Open bills, current' : 'Current'} value={usd(totals.current)} />
-        <Kpi label="31–60" value={usd(totals.d31_60)} />
-        <Kpi label="61–90" value={usd(totals.d61_90)} />
-        <Kpi label="90+" value={usd(totals.d90_plus)} bad={totals.d90_plus > 0} />
-      </div>
+      {differs ? (
+        <div className="grid grid-cols-2 gap-3">
+          <Kpi label="Owed per the books" value={usd(owed)} sub="matches the balance sheet · see the entries" href={`/crm/financials/account?account=${encodeURIComponent('Accounts Payable (A/P)')}&back=balance-sheet`} />
+          <Kpi label="Old QuickBooks bills" value={usd(totals.total)} sub={`${billCount} bill${billCount === 1 ? '' : 's'} · not owed`} />
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <Kpi label="Total owed" value={usd(owed)} sub="See the entries" href={`/crm/financials/account?account=${encodeURIComponent('Accounts Payable (A/P)')}&back=balance-sheet`} />
+          <Kpi label="Current" value={usd(totals.current)} />
+          <Kpi label="31–60" value={usd(totals.d31_60)} />
+          <Kpi label="61–90" value={usd(totals.d61_90)} />
+          <Kpi label="90+" value={usd(totals.d90_plus)} bad={totals.d90_plus > 0} />
+        </div>
+      )}
 
       {differs && (
         <div className="rounded-2xl border border-[#FBBF24]/50 bg-[#FBBF24]/10 p-5 text-center text-sm text-ink">

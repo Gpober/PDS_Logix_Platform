@@ -188,3 +188,8 @@
   .stack-table td[data-label='Notes'] > *, .stack-table td[data-label='Memo'] > * { grid-column: 1; text-align: left; width: 100%; }
   .stack-table td[data-label='Notes'] textarea { width: 100%; }
 }
+
+/* CRM: headings and KPI labels are centered everywhere. Table column headers stay with their columns. */
+.crm-main :is(h1, h2, h3) { text-align: center; }
+.crm-main :is(p, div, span, summary).uppercase:not(th):not(td):not(a) { text-align: center; }
+.crm-main span.uppercase.block { display: block; }

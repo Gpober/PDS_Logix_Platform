@@ -1,7 +1,8 @@
 import { readProduction, type ProductionRead } from './source';
 import { readTimeClocks } from '@/lib/connecteam/timeclock';
 import { createServiceSupabase, serviceConfigured } from '@/lib/supabase/service';
-import { buildBuckets, buildTracker, type TrackerBucket, type TrackerClock, type TrackerLocation, type TrackerProd, type TrackerRate } from './tracker';
+import { FIRST_PAYROLL_OF_MONTH_ONLY, PAY_PERIOD_DAYS } from '@/lib/crm/pay';
+import { buildBuckets, buildPersonDetail, buildTracker, type PersonDetail, type TrackerBucket, type TrackerClock, type TrackerLocation, type TrackerProd, type TrackerRate } from './tracker';
 
 export type TrackerResult =
   | { status: 'error'; message: string }
@@ -20,7 +21,7 @@ const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T00:00:00
  * longer walks Connecteam's API page by page. Hours are the time-clock read the
  * Pay page uses.
  */
-export async function getTracker(range: { from: string; to: string }): Promise<TrackerResult> {
+async function loadInputs(range: { from: string; to: string }) {
   const today = chicagoDay(new Date());
   const pastTo = range.to >= today ? addDays(today, -1) : range.to;
   const reads: Promise<ProductionRead>[] = [];
@@ -48,20 +49,35 @@ export async function getTracker(range: { from: string; to: string }): Promise<T
   let ratesNote: string | null = null;
   if (!serviceConfigured()) ratesNote = 'Rates and pay are not available: the database key is not set.';
   else {
-    const { data, error } = await createServiceSupabase().from('staff').select('name, unit_rate, hourly_rate, title').eq('is_active', true);
+    const { data, error } = await createServiceSupabase().from('staff').select('name, unit_rate, hourly_rate, title, salary_per_check').eq('is_active', true);
     if (error) ratesNote = `Rates and pay could not be read: ${error.message}`;
-    else rates = ((data ?? []) as { name: string | null; unit_rate: number | null; hourly_rate: number | null; title: string | null }[])
+    else rates = ((data ?? []) as { name: string | null; unit_rate: number | null; hourly_rate: number | null; title: string | null; salary_per_check: number | null }[])
       .filter((s) => s.name)
-      .map((s) => ({ name: s.name as string, unit: s.unit_rate != null ? Number(s.unit_rate) : null, hourly: s.hourly_rate != null ? Number(s.hourly_rate) : null, title: s.title }));
+      .map((s) => ({ name: s.name as string, unit: s.unit_rate != null ? Number(s.unit_rate) : null, hourly: s.hourly_rate != null ? Number(s.hourly_rate) : null, title: s.title,
+        // The monthly I AM CFO fee is not crew pay, so it is left out here.
+        salary: s.salary_per_check != null && !FIRST_PAYROLL_OF_MONTH_ONLY.includes(s.name as string) ? Number(s.salary_per_check) : null }));
   }
+  const window = { from: range.from, to: range.to, periodDays: PAY_PERIOD_DAYS };
   const degraded = prod.find((p) => p.degraded);
+  const productionLabel = prod.map((p) => p.label).join(' + ') + (degraded ? ' (today is from the copy: live was unavailable)' : '');
+  return { production, clock, rates, window, productionLabel, hoursNote, ratesNote };
+}
+
+export async function getTracker(range: { from: string; to: string }): Promise<TrackerResult> {
+  const i = await loadInputs(range);
   return {
     status: 'ok',
-    locations: buildTracker(production, clock, rates),
-    days: buildBuckets(production, clock, 'day', rates),
-    weeks: buildBuckets(production, clock, 'week', rates),
-    productionLabel: prod.map((p) => p.label).join(' + ') + (degraded ? ' (today is from the copy: live was unavailable)' : ''),
-    hoursNote,
-    ratesNote,
+    locations: buildTracker(i.production, i.clock, i.rates, i.window),
+    days: buildBuckets(i.production, i.clock, 'day', i.rates, i.window),
+    weeks: buildBuckets(i.production, i.clock, 'week', i.rates, i.window),
+    productionLabel: i.productionLabel,
+    hoursNote: i.hoursNote,
+    ratesNote: i.ratesNote,
   };
+}
+
+export type PersonResult = { status: 'ok'; detail: PersonDetail; productionLabel: string; hoursNote: string | null; ratesNote: string | null };
+export async function getPersonDetail(range: { from: string; to: string }, name: string): Promise<PersonResult> {
+  const i = await loadInputs(range);
+  return { status: 'ok', detail: buildPersonDetail(i.production, i.clock, i.rates, name, i.window), productionLabel: i.productionLabel, hoursNote: i.hoursNote, ratesNote: i.ratesNote };
 }

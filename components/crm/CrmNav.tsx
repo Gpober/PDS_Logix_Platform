@@ -47,14 +47,14 @@ const groups = [
   { key: 'ops', label: 'Operations', items: [
     { href: '/crm/production', label: 'Production' },
   ] },
-  { key: 'people', label: 'People & Pay', items: [
+  { key: 'people', label: 'People', items: [
     { href: '/crm/staff', label: 'Team' },
     { href: '/crm/recruiting', label: 'Recruiting' },
     { href: '/crm/time', label: 'Time Clock' },
-    { href: '/crm/pay', label: 'Pay' },
   ] },
   { key: 'financials', label: 'Financials', items: [
     { href: '/crm/financials', label: 'Reports' },
+    { href: '/crm/pay', label: 'Payroll' },
     { href: '/crm/cashflow', label: 'Cash Forecast' },
   ] },
 ];

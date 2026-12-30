@@ -1,75 +1,14 @@
 import Link from 'next/link';
 import { getCurrentProfile } from '@/lib/crm/data';
-import { chicagoDay, getTracker } from '@/lib/production/trackerData';
+import { getTracker } from '@/lib/production/trackerData';
 import { byDepartment, NO_LOCATION, type TrackerBucket } from '@/lib/production/tracker';
 import { CrmHeader, Empty } from '@/components/crm/ui';
+import { PERIODS, VIEWS, resolve } from '@/lib/production/periods';
+import { Row, n0, h1, usd } from '@/components/crm/ProductionRows';
 
 export const dynamic = 'force-dynamic';
 
-const n0 = (n: number) => n.toLocaleString('en-US');
-const h1 = (n: number) => n0(Math.round(n * 10) / 10);
-const day = (back: number) => new Date(Date.parse(`${chicagoDay(new Date())}T00:00:00Z`) - back * 86400_000).toISOString().slice(0, 10);
-
-const PERIODS = [
-  { key: 'today', label: 'Today' },
-  { key: 'yesterday', label: 'Yesterday' },
-  { key: 'week', label: '7 days' },
-  { key: '4weeks', label: '4 weeks' },
-  { key: 'month', label: 'This month' },
-  { key: 'last', label: 'Last month' },
-] as const;
-const VIEWS = [{ key: 'total', label: 'Total' }, { key: 'daily', label: 'Daily' }, { key: 'weekly', label: 'Weekly' }] as const;
-
-function resolve(key?: string): { key: string; from: string; to: string; label: string } {
-  const today = day(0);
-  const k = PERIODS.find((p) => p.key === key)?.key ?? 'today';
-  const label = PERIODS.find((p) => p.key === k)!.label;
-  if (k === 'yesterday') return { key: k, from: day(1), to: day(1), label };
-  if (k === 'week') return { key: k, from: day(6), to: today, label };
-  if (k === '4weeks') return { key: k, from: day(27), to: today, label };
-  if (k === 'month') return { key: k, from: `${today.slice(0, 7)}-01`, to: today, label };
-  if (k === 'last') {
-    const [y, m] = today.split('-').map(Number);
-    const py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1;
-    const last = new Date(Date.UTC(py, pm, 0)).getUTCDate();
-    const p2 = (n: number) => String(n).padStart(2, '0');
-    return { key: k, from: `${py}-${p2(pm)}-01`, to: `${py}-${p2(pm)}-${p2(last)}`, label };
-  }
-  return { key: 'today', from: today, to: today, label };
-}
-
 const chip = (on: boolean) => 'shrink-0 rounded-full px-3 py-1.5 text-sm ' + (on ? 'bg-tulip text-ivory' : 'border border-line text-stone hover:border-ink');
-
-/** One line of numbers that reads on a phone and lines up on a desktop. */
-const usd2 = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n);
-
-type StatProps = { photos: number; retakes: number; crs: number; hours: number; perHour: number | null; rate?: string | null; pay?: number | null };
-
-/** Only what happened, in one quiet line: no dashes for the zeros. */
-function detail({ photos, retakes, crs, hours, perHour, rate }: StatProps): string {
-  return [
-    photos ? `${n0(photos)} photos` : '',
-    retakes ? `${n0(retakes)} retakes` : '',
-    crs ? `${n0(crs)} CRs` : '',
-    hours ? `${h1(hours)} hrs` : '',
-    perHour ? `${perHour} per hr` : '',
-    rate ?? '',
-  ].filter(Boolean).join(' · ');
-}
-
-/** A line with the name and pay on top and the details underneath. Totals are the same, tinted. */
-function Row({ title, sub, stats, total }: { title: string; sub?: string; stats: StatProps; total?: boolean }) {
-  const d = detail(stats);
-  return (
-    <div className={total ? '-mx-4 border-t border-line bg-ivory px-4 py-2.5 sm:-mx-5 sm:px-5' : 'border-t border-line py-2.5 first:border-t-0'}>
-      <div className="flex items-baseline justify-between gap-3">
-        <div className={'min-w-0 truncate ' + (total ? 'font-semibold text-ink' : 'font-medium text-ink')}>{title}{sub && <span className="ml-2 text-xs font-normal text-stone">{sub}</span>}</div>
-        <div className={'shrink-0 tabular-nums ' + (total ? 'font-semibold text-ink' : 'text-ink')}>{stats.pay != null ? usd2(stats.pay) : '—'}</div>
-      </div>
-      {d && <div className="mt-0.5 text-xs leading-5 text-stone">{d}</div>}
-    </div>
-  );
-}
 
 export default async function ProductionPage({ searchParams }: { searchParams: Promise<{ p?: string; v?: string }> }) {
   const profile = await getCurrentProfile();
@@ -82,9 +21,9 @@ export default async function ProductionPage({ searchParams }: { searchParams: P
   const res = await getTracker({ from: per.from, to: per.to });
   if (res.status === 'error') return <Empty>Couldn’t read production: {res.message}</Empty>;
 
-  const t = res.locations.reduce((a, l) => ({ photos: a.photos + l.photos, crs: a.crs + l.crs, hours: a.hours + l.hours, retakes: a.retakes + l.retakes, pay: a.pay + l.pay }), { photos: 0, crs: 0, hours: 0, retakes: 0, pay: 0 });
+  const t = res.locations.reduce((a, l) => ({ photos: a.photos + l.photos, crs: a.crs + l.crs, hours: a.hours + l.hours, retakes: a.retakes + l.retakes, pay: a.pay + l.pay, revenue: a.revenue + l.revenue, net: a.net + l.net }), { photos: 0, crs: 0, hours: 0, retakes: 0, pay: 0, revenue: 0, net: 0 });
   const href = (p: string, v: string) => `/crm/production?p=${p}&v=${v}`;
-  const bucketStats = (b: TrackerBucket) => ({ photos: b.photos, retakes: b.retakes, crs: b.crs, hours: b.hours, perHour: b.perHour, pay: b.pay });
+  const bucketStats = (b: TrackerBucket) => ({ photos: b.photos, retakes: b.retakes, crs: b.crs, hours: b.hours, perHour: b.perHour, pay: b.pay, revenue: b.revenue, net: b.net });
   const buckets = view === 'daily' ? res.days : res.weeks;
 
   return (
@@ -98,17 +37,16 @@ export default async function ProductionPage({ searchParams }: { searchParams: P
         {VIEWS.map((v) => <Link key={v.key} href={href(per.key, v.key)} className={chip(view === v.key)}>{v.label}</Link>)}
       </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5 sm:gap-3">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         {[
-          ['Photos', n0(t.photos), t.retakes ? `${n0(t.retakes)} retakes` : ''],
-          ['Condition reports', n0(t.crs), ''],
-          ['Hours', t.hours ? h1(t.hours) : '—', ''],
-          ['Per hour', t.hours ? String(Math.round(((t.photos + t.crs) / t.hours) * 10) / 10) : '—', 'photos + CRs'],
-          ['Pay', t.pay ? usd2(t.pay) : '—', 'at each person’s rate'],
-        ].map(([label, value, sub]) => (
+          ['Earned from Manheim', t.revenue ? usd(t.revenue) : '—', 'units x what Manheim is billed', ''],
+          ['Pay', t.pay ? usd(t.pay) : '—', 'at each person’s rate', ''],
+          ['Net', usd(t.net), 'earned less pay', t.net < 0 ? 'text-red-600' : 'text-ink'],
+          ['Hours', t.hours ? h1(t.hours) : '—', `${n0(t.photos)} photos · ${n0(t.crs)} CRs${t.retakes ? ` · ${n0(t.retakes)} retakes` : ''}`, 'text-ink'],
+        ].map(([label, value, sub, tone]) => (
           <div key={label} className="rounded-2xl border border-line bg-white px-3 py-3 text-center">
             <div className="text-[11px] uppercase tracking-wider text-stone">{label}</div>
-            <div className="font-display text-2xl text-ink">{value}</div>
+            <div className={'font-display text-2xl ' + (tone || 'text-ink')}>{value}</div>
             {sub && <div className="text-xs text-stone">{sub}</div>}
           </div>
         ))}
@@ -138,7 +76,7 @@ export default async function ProductionPage({ searchParams }: { searchParams: P
           {loc.departments.map((d) => (
             <div key={d.name} className="mt-2">
               <div className="pt-1 text-xs font-medium uppercase tracking-wider text-tulip">{d.name}</div>
-              {d.people.map((x) => <Row key={x.name} title={x.name} stats={x} />)}
+              {d.people.map((x) => <Row key={x.name} title={x.name} stats={x} href={`/crm/production/person?name=${encodeURIComponent(x.name)}&p=${per.key}`} />)}
               {loc.departments.length > 1 && <Row total title={`${d.name} total`} stats={d} />}
             </div>
           ))}
@@ -147,7 +85,7 @@ export default async function ProductionPage({ searchParams }: { searchParams: P
       ))}
 
       <p className="text-center text-xs text-stone">
-        {per.label} · {res.productionLabel}. Pay is every entry at the piece rate plus hours at the hourly rate, as on the Pay page, before Manheim’s count is applied. Photos count each package once; retakes are apart. Weeks run Thursday to Wednesday, like pay.
+        {per.label} · {res.productionLabel}. Earned is each person’s units at the rate billed to Manheim (condition reports $19.50, Atlanta $21, photos $5, a 15+3 package as two; retakes bring in nothing). Pay is every entry at the piece rate plus hours at the hourly rate and any salary by the day, as in Payroll. Net is earned less pay, for photography and condition reports only: detailing is not billed per unit here. All of it is Connecteam’s count, before Manheim’s. Photos count each package once; retakes are apart. Weeks run Thursday to Wednesday, like pay.
         {' '}<Link href="/crm/production/recon" className="underline">Month-end recon</Link> · <Link href="/crm/production/goals" className="underline">Goals &amp; import</Link>
       </p>
     </div>

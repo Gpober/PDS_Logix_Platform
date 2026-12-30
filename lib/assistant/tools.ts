@@ -458,7 +458,7 @@ const ALL_TOOLS: Anthropic.Tool[] = [
   {
     name: 'recruiting',
     description:
-      "The RECRUITING PIPELINE — people PDS may hire (currently candidates to audit condition reports in Dallas): name, current title and employer, city, fit grade (A closest, B related, C adjacent), any public sign they may be available, contact details, the stage each is at (not contacted, contacted, replied, interview, offer, hired, passed) and the team's notes. Use for 'where are we on hiring', 'who should we call first', 'who have we contacted'. Filter with stage and/or fit. Read-only: stages and notes are changed on People & Pay > Recruiting (/crm/recruiting). You may draft an outreach note with save_draft; nothing is sent from here.",
+      "The RECRUITING PIPELINE — people PDS may hire (currently candidates to audit condition reports in Dallas): name, current title and employer, city, fit grade (A closest, B related, C adjacent), any public sign they may be available, contact details, the stage each is at (not contacted, contacted, replied, interview, offer, hired, passed) and the team's notes. Use for 'where are we on hiring', 'who should we call first', 'who have we contacted'. Filter with stage and/or fit. Read-only: stages and notes are changed on People > Recruiting (/crm/recruiting). You may draft an outreach note with save_draft; nothing is sent from here.",
     input_schema: {
       type: 'object',
       properties: {
