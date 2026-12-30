@@ -4,11 +4,14 @@
 // (copied hourly). Pure functions, so the counting can be tested offline.
 
 import { canonicalPerson } from './personName.ts';
+import { rateFor, serviceKind } from './operating.ts';
 
 export interface TrackerProd { location: string; staff_name: string | null; service_type: string | null; day?: string }
 export interface TrackerClock { name: string; hours: number; day?: string }
 /** What a person is paid: per piece, per hour, or both. Names are the Team page's. */
-export interface TrackerRate { name: string; unit: number | null; hourly: number | null; title?: string | null }
+export interface TrackerRate { name: string; unit: number | null; hourly: number | null; title?: string | null; /** Fixed pay per check (one pay period). */ salary?: number | null }
+/** The days being shown and how many days one check covers, so a salary can be spread by the day. */
+export interface TrackerWindow { from: string; to: string; periodDays: number }
 
 export interface TrackerPerson {
   name: string;
@@ -20,13 +23,17 @@ export interface TrackerPerson {
   perHour: number | null;
   /** "$16.00/pc", "$16.00/hr", or both; null when no rate is set. */
   rate: string | null;
-  /** Every entry x piece rate + hours x hourly rate, the way the Pay page figures it; null with no rate. */
+  /** Every entry x piece rate + hours x hourly rate (+ a salary by the day), the way the Pay page figures it; null with no rate. */
   pay: number | null;
+  /** What they earn the company: units at the rate billed to Manheim. Retakes and detailing bring in nothing here. */
+  revenue: number;
+  /** Revenue less pay; null for detailing and anyone not billed per unit, whose revenue is not counted here. */
+  net: number | null;
   department: Department;
 }
 
 export type Department = 'Photography' | 'Condition Reports' | 'Detailing' | 'Other';
-export interface TrackerDept { name: Department; photos: number; retakes: number; crs: number; hours: number; perHour: number | null; pay: number; people: TrackerPerson[] }
+export interface TrackerDept { name: Department; photos: number; retakes: number; crs: number; hours: number; perHour: number | null; pay: number; revenue: number; net: number; people: TrackerPerson[] }
 
 export interface TrackerLocation {
   location: string;
@@ -35,6 +42,8 @@ export interface TrackerLocation {
   crs: number;
   hours: number;
   pay: number;
+  revenue: number;
+  net: number;
   perHour: number | null;
   /** The same people, grouped by department (Photography, Condition Reports), each with its totals. */
   departments: TrackerDept[];
@@ -61,6 +70,8 @@ export function sumDept(name: Department, ps: TrackerPerson[]): TrackerDept {
     retakes: ps.reduce((t, p) => t + p.retakes, 0),
     perHour: hours > 0 ? r2((photos + crs) / hours) : null,
     pay: r2(ps.reduce((t, p) => t + (p.pay ?? 0), 0)),
+    revenue: r2(ps.reduce((t, p) => t + p.revenue, 0)),
+    net: r2(ps.reduce((t, p) => t + (p.net ?? 0), 0)),
     people: ps,
   };
 }
@@ -69,10 +80,23 @@ export function byDepartment(ps: TrackerPerson[]): TrackerDept[] {
   return DEPTS.map((d) => sumDept(d, ps.filter((p) => p.department === d))).filter((d) => d.people.length > 0);
 }
 
+/** Revenue one entry brings in: its units at the rate Manheim is billed, by the location it was done at. */
+export function revenueOf(service: string | null, location: string): number {
+  const k = serviceKind(service);
+  if (!k || k === 'retake') return 0;
+  return k.weight * (rateFor(location, k.department) ?? 0);
+}
+
+const dayCount = (w: TrackerWindow) => Math.max(0, Math.round((Date.parse(`${w.to}T00:00:00Z`) - Date.parse(`${w.from}T00:00:00Z`)) / 86400_000) + 1);
+/** What a salary adds for the whole window: spread evenly across the days of a pay period. */
+const salaryFor = (r: TrackerRate | undefined, w?: TrackerWindow) => (r?.salary && w ? (r.salary * dayCount(w)) / w.periodDays : 0);
+const isDetailer = (r: TrackerRate) => (r.title ?? '').toLowerCase().includes('detail');
+const billed = (d: Department) => d === 'Photography' || d === 'Condition Reports';
+
 const money = (n: number) => `$${n.toFixed(2)}`;
 export function rateLabel(r: TrackerRate | undefined): string | null {
   if (!r) return null;
-  const parts = [r.unit ? `${money(r.unit)}/pc` : '', r.hourly ? `${money(r.hourly)}/hr` : ''].filter(Boolean);
+  const parts = [r.unit ? `${money(r.unit)}/pc` : '', r.hourly ? `${money(r.hourly)}/hr` : '', r.salary ? `${money(r.salary).replace(/\.00$/, '')}/check` : ''].filter(Boolean);
   return parts.length ? parts.join(' + ') : null;
 }
 
@@ -83,14 +107,14 @@ function rateLookup(rates: TrackerRate[]) {
   return (person: string): TrackerRate | undefined => byName.get(person) ?? byName.get(canonicalPerson(person, names).name);
 }
 
-export function buildTracker(production: TrackerProd[], clock: TrackerClock[], rates: TrackerRate[] = []): TrackerLocation[] {
+export function buildTracker(production: TrackerProd[], clock: TrackerClock[], rates: TrackerRate[] = [], window?: TrackerWindow): TrackerLocation[] {
   const rateOf = rateLookup(rates);
   const roster = [...new Set(production.map((p) => (p.staff_name ?? '').trim()).filter(Boolean))];
   const people = new Map<string, TrackerPerson>();
   const where = new Map<string, Map<string, number>>(); // person -> location -> entries
   const person = (name: string): TrackerPerson => {
     let p = people.get(name);
-    if (!p) { p = { name, photos: 0, retakes: 0, crs: 0, hours: 0, perHour: null, rate: null, pay: null, department: 'Other' }; people.set(name, p); }
+    if (!p) { p = { name, photos: 0, retakes: 0, crs: 0, hours: 0, perHour: null, rate: null, pay: null, revenue: 0, net: null, department: 'Other' }; people.set(name, p); }
     return p;
   };
 
@@ -101,6 +125,7 @@ export function buildTracker(production: TrackerProd[], clock: TrackerClock[], r
     const name = canonicalPerson(r.staff_name, roster).name;
     const p = person(name);
     if (kind === 'retake') p.retakes++; else if (kind === 'cr') p.crs++; else p.photos++;
+    p.revenue += revenueOf(r.service_type, r.location);
     const w = where.get(name) ?? new Map<string, number>();
     w.set(r.location, (w.get(r.location) ?? 0) + 1);
     where.set(name, w);
@@ -109,6 +134,8 @@ export function buildTracker(production: TrackerProd[], clock: TrackerClock[], r
     if (!(c.hours > 0)) continue;
     person(canonicalPerson(c.name, roster).name).hours += c.hours;
   }
+  // Salaried detailers are paid whether or not they clocked or logged anything.
+  if (window) for (const r of rates) if (r.salary && isDetailer(r)) person(r.name);
 
   const byLoc = new Map<string, TrackerPerson[]>();
   for (const p of people.values()) {
@@ -118,7 +145,9 @@ export function buildTracker(production: TrackerProd[], clock: TrackerClock[], r
     p.rate = rateLabel(rate);
     // A person's department is the work they mostly did; hourly people with no entries are photographers.
     p.department = departmentOf(p, rate);
-    p.pay = rate && (rate.unit || rate.hourly) ? r2((p.photos + p.retakes + p.crs) * (rate.unit ?? 0) + p.hours * (rate.hourly ?? 0)) : null;
+    p.pay = rate && (rate.unit || rate.hourly || rate.salary) ? r2((p.photos + p.retakes + p.crs) * (rate.unit ?? 0) + p.hours * (rate.hourly ?? 0) + salaryFor(rate, window)) : null;
+    p.revenue = r2(p.revenue);
+    p.net = billed(p.department) ? r2(p.revenue - (p.pay ?? 0)) : null;
     const w = where.get(p.name);
     const loc = w ? [...w].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0] : NO_LOCATION;
     byLoc.set(loc, [...(byLoc.get(loc) ?? []), p]);
@@ -130,7 +159,7 @@ export function buildTracker(production: TrackerProd[], clock: TrackerClock[], r
       const all = sumDept('Other', ps);
       return {
         location,
-        photos: all.photos, retakes: all.retakes, crs: all.crs, hours: all.hours, pay: all.pay, perHour: all.perHour,
+        photos: all.photos, retakes: all.retakes, crs: all.crs, hours: all.hours, pay: all.pay, revenue: all.revenue, net: all.net, perHour: all.perHour,
         departments: byDepartment(ps),
         people: ps,
       };
@@ -141,7 +170,7 @@ export function buildTracker(production: TrackerProd[], clock: TrackerClock[], r
 
 // ---- Day by day and week by week ---------------------------------------------
 
-export interface TrackerBucket { key: string; label: string; photos: number; retakes: number; crs: number; hours: number; perHour: number | null; pay: number }
+export interface TrackerBucket { key: string; label: string; photos: number; retakes: number; crs: number; hours: number; perHour: number | null; pay: number; revenue: number; net: number }
 
 /** The Thursday that starts the pay week (Thursday to Wednesday) containing a day. */
 export function payWeekStart(day: string): string {
@@ -153,7 +182,7 @@ export function payWeekStart(day: string): string {
 const fmtDay = (iso: string, opts: Intl.DateTimeFormatOptions) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { ...opts, timeZone: 'UTC' });
 
 /** Totals per day or per pay week, newest first. Rows without a day are left out. */
-export function buildBuckets(production: TrackerProd[], clock: TrackerClock[], unit: 'day' | 'week', rates: TrackerRate[] = []): TrackerBucket[] {
+export function buildBuckets(production: TrackerProd[], clock: TrackerClock[], unit: 'day' | 'week', rates: TrackerRate[] = [], window?: TrackerWindow): TrackerBucket[] {
   const rateOf = rateLookup(rates);
   const roster = [...new Set(production.map((p) => (p.staff_name ?? '').trim()).filter(Boolean))];
   const map = new Map<string, TrackerBucket>();
@@ -164,7 +193,7 @@ export function buildBuckets(production: TrackerProd[], clock: TrackerClock[], u
       const label = unit === 'day'
         ? fmtDay(key, { weekday: 'short', month: 'short', day: 'numeric' })
         : `${fmtDay(key, { month: 'short', day: 'numeric' })} – ${fmtDay(new Date(Date.parse(`${key}T00:00:00Z`) + 6 * 86400_000).toISOString().slice(0, 10), { month: 'short', day: 'numeric' })}`;
-      b = { key, label, photos: 0, retakes: 0, crs: 0, hours: 0, perHour: null, pay: 0 };
+      b = { key, label, photos: 0, retakes: 0, crs: 0, hours: 0, perHour: null, pay: 0, revenue: 0, net: 0 };
       map.set(key, b);
     }
     return b;
@@ -177,6 +206,7 @@ export function buildBuckets(production: TrackerProd[], clock: TrackerClock[], u
     if (!kind) continue;
     if (kind === 'retake') b.retakes++; else if (kind === 'cr') b.crs++; else b.photos++;
     b.pay += rateOf(canonicalPerson(r.staff_name, roster).name)?.unit ?? 0;
+    b.revenue += revenueOf(r.service_type, r.location);
   }
   for (const c of clock) {
     if (!c.day || !(c.hours > 0)) continue;
@@ -184,7 +214,57 @@ export function buildBuckets(production: TrackerProd[], clock: TrackerClock[], u
     b.hours += c.hours;
     b.pay += c.hours * (rateOf(canonicalPerson(c.name, roster).name)?.hourly ?? 0);
   }
+  // Salaries accrue evenly by the calendar day, for people who worked in the window and for salaried detailers.
+  if (window) {
+    const worked = new Set([...production.map((r) => canonicalPerson(r.staff_name, roster).name), ...clock.filter((c) => c.hours > 0).map((c) => canonicalPerson(c.name, roster).name)]);
+    const daily = rates.filter((r) => r.salary && (worked.has(canonicalPerson(r.name, roster).name) || worked.has(r.name) || isDetailer(r))).reduce((t, r) => t + (r.salary ?? 0) / window.periodDays, 0);
+    if (daily) for (let d = window.from; d <= window.to; d = new Date(Date.parse(`${d}T00:00:00Z`) + 86400_000).toISOString().slice(0, 10)) at(d).pay += daily;
+  }
   return [...map.values()]
-    .map((b) => ({ ...b, hours: r2(b.hours), pay: r2(b.pay), perHour: b.hours > 0 ? r2((b.photos + b.crs) / b.hours) : null }))
+    .map((b) => ({ ...b, hours: r2(b.hours), pay: r2(b.pay), revenue: r2(b.revenue), net: r2(b.revenue - b.pay), perHour: b.hours > 0 ? r2((b.photos + b.crs) / b.hours) : null }))
     .sort((a, b) => b.key.localeCompare(a.key));
+}
+
+
+// ---- One person ---------------------------------------------------------------
+
+export interface PersonDetail {
+  name: string;
+  department: Department;
+  rate: string | null;
+  totals: { photos: number; retakes: number; crs: number; hours: number; perHour: number | null; revenue: number; pay: number; net: number };
+  days: TrackerBucket[];
+  byLocation: { location: string; photos: number; retakes: number; crs: number; revenue: number }[];
+}
+
+/** One person's days in the window: units, hours, what they earned the company, their pay and the net. */
+export function buildPersonDetail(production: TrackerProd[], clock: TrackerClock[], rates: TrackerRate[], name: string, window?: TrackerWindow): PersonDetail {
+  const roster = [...new Set(production.map((p) => (p.staff_name ?? '').trim()).filter(Boolean))];
+  const isHim = (n: string | null) => canonicalPerson(n, roster).name === name;
+  const mine = production.filter((r) => isHim(r.staff_name));
+  const myClock = clock.filter((c) => isHim(c.name));
+  const rate = rateLookup(rates)(name);
+  const days = buildBuckets(mine, myClock, 'day', rate ? [{ ...rate, name }] : [], window);
+  const [loc] = buildTracker(mine, myClock, rate ? [{ ...rate, name }] : [], window);
+  const me = loc?.people.find((p) => p.name === name);
+  const perLoc = new Map<string, { location: string; photos: number; retakes: number; crs: number; revenue: number }>();
+  for (const r of mine) {
+    const s = (r.service_type ?? '').toLowerCase();
+    const kind = s.startsWith('retake') ? 'retakes' : s.startsWith('condition report') ? 'crs' : s.includes('photo') ? 'photos' : null;
+    if (!kind) continue;
+    const row = perLoc.get(r.location) ?? { location: r.location, photos: 0, retakes: 0, crs: 0, revenue: 0 };
+    row[kind]++;
+    row.revenue += revenueOf(r.service_type, r.location);
+    perLoc.set(r.location, row);
+  }
+  const photos = me?.photos ?? 0, crs = me?.crs ?? 0, hours = me?.hours ?? 0;
+  const revenue = me?.revenue ?? 0, pay = me?.pay ?? 0;
+  return {
+    name,
+    department: me?.department ?? 'Other',
+    rate: me?.rate ?? null,
+    totals: { photos, retakes: me?.retakes ?? 0, crs, hours, perHour: hours > 0 ? r2((photos + crs) / hours) : null, revenue, pay, net: r2(revenue - pay) },
+    days,
+    byLocation: [...perLoc.values()].map((l) => ({ ...l, revenue: r2(l.revenue) })).sort((a, b) => b.photos + b.crs - (a.photos + a.crs)),
+  };
 }

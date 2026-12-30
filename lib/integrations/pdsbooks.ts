@@ -845,8 +845,10 @@ export type CashFlowSection = 'operating' | 'investing' | 'financing' | 'transfe
 
 // classifyTransaction, ported from pdslogix's cash-flow page (credit cards →
 // financing, matching pdslogix — the platform variant puts them in operating).
-function classifySection(accountType: string | null, reportCategory: string | null): CashFlowSection {
+function classifySection(accountType: string | null, reportCategory: string | null, account?: string | null): CashFlowSection {
   if ((reportCategory ?? '').toLowerCase() === 'transfer') return 'transfer';
+  // Money put into or taken out of investments (a brokerage, say) is investing, whatever type the account was given.
+  if (/\binvestments?\b|brokerage|robinhood/i.test(account ?? '')) return 'investing';
   const at = (accountType ?? '').toLowerCase();
   if (at.includes('accounts payable') || at.includes('a/p')) return 'operating';
   if (at.includes('fixed asset') || at.includes('long term asset')) return 'investing';
@@ -861,7 +863,7 @@ function isOperatingInflow(accountType: string | null): boolean {
   return (at.includes('income') || at.includes('current asset') || at.includes('accounts receivable') || at.includes('a/r')) && !payable;
 }
 
-export interface CashFlowLine { account: string; section: CashFlowSection; amount: number }
+export interface CashFlowLine { account: string; section: CashFlowSection; amount: number; /** Who it came from or went to (receivables: by customer), biggest first. */ breakdown?: { name: string; amount: number }[] }
 export interface CashFlowStatement {
   period: string;
   from: string;
@@ -923,18 +925,25 @@ export async function getCashFlowStatement(range?: { from?: string; to?: string 
     // Sum by account within each section (so we can show the drivers).
     const perAccount = new Map<string, CashFlowLine>();
     let operating = 0, investing = 0, financing = 0, transfer = 0;
+    const byName = new Map<string, Map<string, number>>(); // account -> customer -> cash effect
     const opInflow = new Map<string, CashFlowLine>();
     const opOutflow = new Map<string, CashFlowLine>();
     for (const r of rows) {
       const amt = num(r.cash_effect);
-      const section = classifySection(r.account_type, r.report_category);
       const account = (r.account && r.account.trim()) || r.account_type || 'Other';
+      const section = classifySection(r.account_type, r.report_category, account);
       if (section === 'operating') operating += amt;
       else if (section === 'investing') investing += amt;
       else if (section === 'financing') financing += amt;
       else transfer += amt;
 
       const bucket = section === 'operating' ? (isOperatingInflow(r.account_type) ? opInflow : opOutflow) : perAccount;
+      if (section === 'operating' && /receivable|a\/r/i.test(r.account_type ?? '')) {
+        const who = (r.name && r.name.trim()) || 'No customer on the entry';
+        const m = byName.get(account) ?? new Map<string, number>();
+        m.set(who, round2((m.get(who) ?? 0) + amt));
+        byName.set(account, m);
+      }
       const key = `${section}:${account}`;
       const existing = bucket.get(section === 'operating' ? account : key);
       if (existing) existing.amount = round2(existing.amount + amt);
@@ -967,7 +976,10 @@ export async function getCashFlowStatement(range?: { from?: string; to?: string 
         netChange,
         cashAtBeginning,
         cashAtEnd,
-        operatingInflows: sortDesc(opInflow),
+        operatingInflows: sortDesc(opInflow).map((l) => {
+          const m = byName.get(l.account);
+          return m ? { ...l, breakdown: [...m].map(([name, amount]) => ({ name, amount })).filter((x) => x.amount !== 0).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount)) } : l;
+        }),
         operatingOutflows: sortDesc(opOutflow),
         investingLines: lines.filter((l) => l.section === 'investing'),
         financingLines: lines.filter((l) => l.section === 'financing'),

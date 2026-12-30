@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildBuckets, buildTracker, NO_LOCATION, payWeekStart } from './tracker.ts';
+import { buildBuckets, buildPersonDetail, buildTracker, NO_LOCATION, payWeekStart } from './tracker.ts';
 
 const rows = (n: number, location: string, staff_name: string, service_type: string) => Array(n).fill({ location, staff_name, service_type });
 
@@ -108,4 +108,65 @@ test('department with no entries yet comes from the job title', () => {
   assert.equal(dept('Canon Quimby'), 'Condition Reports');
   assert.equal(dept('Jean Petit'), 'Detailing');
   assert.equal(dept('New Hire'), 'Photography');
+});
+
+test('earned from Manheim, pay and net per person, location, day and total', () => {
+  const day = '2026-12-11';
+  const production = [
+    ...rows(10, 'Manheim Dallas', 'Maximus Matthews', 'Condition Report'),
+    ...rows(4, 'Manheim Dallas', 'Esthefany Delgado', '7 Standard Photos'),
+    ...rows(1, 'Manheim Dallas', 'Esthefany Delgado', '15+3 Photos'),
+    ...rows(3, 'Manheim Dallas', 'Esthefany Delgado', 'Retake'),
+    ...rows(2, 'Manheim Atlanta', 'Atlanta Writer', 'Condition Report'),
+  ].map((r) => ({ ...r, day }));
+  const clock = [{ name: 'Esthefany Delgado', hours: 8, day }];
+  const rates = [
+    { name: 'Maximus Matthews', unit: 16, hourly: null },
+    { name: 'Esthefany Delgado', unit: null, hourly: 16 },
+    { name: 'Atlanta Writer', unit: 16, hourly: null },
+  ];
+  const locs = buildTracker(production, clock, rates);
+  const dallas = locs.find((l) => l.location === 'Manheim Dallas')!;
+  const max = dallas.people.find((p) => p.name === 'Maximus Matthews')!;
+  const est = dallas.people.find((p) => p.name === 'Esthefany Delgado')!;
+  assert.equal(max.revenue, 195);  // 10 x $19.50
+  assert.equal(max.pay, 160);      // 10 x $16
+  assert.equal(max.net, 35);
+  assert.equal(est.revenue, 30);   // 4 photos + a 15+3 as two = 6 x $5; retakes bring in nothing
+  assert.equal(est.pay, 128);      // 8 hrs x $16
+  assert.equal(est.net, -98);
+  assert.equal(dallas.revenue, 225);
+  assert.equal(dallas.pay, 288);
+  assert.equal(dallas.net, -63);
+  assert.equal(locs.find((l) => l.location === 'Manheim Atlanta')!.revenue, 42); // 2 x $21
+  const [d] = buildBuckets(production, clock, 'day', rates);
+  assert.deepEqual([d.revenue, d.pay, d.net], [267, 320, -53]);
+});
+
+test('detailing is paid but not netted: its revenue is not counted here', () => {
+  const rates = [{ name: 'Jean Petit', unit: null, hourly: null, title: 'Detailer', salary: 1400 }];
+  const window = { from: '2026-12-24', to: '2026-12-30', periodDays: 14 }; // 7 days = half a check
+  const [loc] = buildTracker([], [], rates, window);
+  const jean = loc.people[0];
+  assert.equal(jean.department, 'Detailing');
+  assert.equal(jean.pay, 700);
+  assert.equal(jean.net, null);
+  assert.equal(loc.net, 0);
+  assert.equal(buildBuckets([], [], 'day', rates, window).reduce((t, b) => t + b.pay, 0), 700);
+});
+
+test('one person: their days, locations and totals, nobody else', () => {
+  const day = '2026-12-11';
+  const production = [
+    ...rows(3, 'Manheim Dallas', 'Maximus Matthews', 'Condition Report'),
+    ...rows(2, 'Manheim Atlanta', 'Maximus Matthews', 'Condition Report'),
+    ...rows(5, 'Manheim Dallas', 'Other Person', 'Condition Report'),
+  ].map((r) => ({ ...r, day }));
+  const rates = [{ name: 'Maximus Matthews', unit: 16, hourly: null }, { name: 'Other Person', unit: 16, hourly: null }];
+  const d = buildPersonDetail(production, [], rates, 'Maximus Matthews');
+  assert.equal(d.totals.crs, 5);
+  assert.equal(d.totals.revenue, 3 * 19.5 + 2 * 21);
+  assert.equal(d.totals.pay, 80);
+  assert.equal(d.days.length, 1);
+  assert.equal(d.byLocation.length, 2);
 });

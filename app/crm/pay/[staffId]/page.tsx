@@ -22,7 +22,7 @@ export default async function PayDetailPage({ params, searchParams }: {
 }) {
   const profile = await getCurrentProfile();
   if (profile?.role !== 'owner' && profile?.role !== 'admin') {
-    return (<><CrmHeader title="Pay" /><Empty>Payroll is owner/admin-only.</Empty></>);
+    return (<><CrmHeader title="Payroll" /><Empty>Payroll is owner/admin-only.</Empty></>);
   }
 
   const { staffId } = await params;

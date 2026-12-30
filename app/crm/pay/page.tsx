@@ -17,7 +17,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
   if (!isOwner) {
     return (
       <>
-        <CrmHeader title="Pay" />
+        <CrmHeader title="Payroll" />
         <Empty>Payroll is owner/admin-only and isn’t available on your account.</Empty>
       </>
     );
@@ -75,7 +75,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
 
   return (
     <div className="mx-auto max-w-5xl">
-      <CrmHeader title="Pay" />
+      <CrmHeader title="Payroll" />
 
       {/* Pay date selector */}
       <div className="mb-3 flex items-center justify-center gap-2">
