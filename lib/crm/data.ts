@@ -1,3 +1,4 @@
+import { matchStaffToClock, readTimeClocks, type Punch } from '@/lib/connecteam/timeclock';
 import { createServerSupabase } from '@/lib/supabase/server';
 import {
   assetLabel,
@@ -968,26 +969,151 @@ export interface PayRosterRow {
   unit_rate: number | null;
   salary_per_check: number | null;
   hours: number;
+  hoursSource?: 'connecteam' | 'site';
   units: number;
   hourlyPay: number;
   unitPay: number;
-  salaryPay: number;
+  salaryPay: number;      // fixed pay accrued so far this period
+  salaryFull?: number;    // the full fixed amount for the check
   total: number;
 }
 
 // Every active worker's hours, units, and pay for [from, to] — the owner report.
 // Optionally scope to one pay group (A/B), since each group's period differs.
-export async function payRoster(from: string, to: string, group?: 'A' | 'B'): Promise<PayRosterRow[]> {
+/**
+ * Fixed pay per check accrues evenly across the period: on day 6 of 14 a $2,000
+ * check has accrued 6/14 of it. A finished period shows the full amount; a period
+ * that has not started shows none. Days are counted in Dallas time.
+ */
+export function accruedShare(from: string, to: string, now = new Date()): { share: number; day: number; days: number } {
+  const DAY = 86_400_000;
+  const at = (d: string) => Date.parse(`${d}T00:00:00Z`);
+  const today = now.toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
+  const days = Math.round((at(to) - at(from)) / DAY) + 1;
+  const day = Math.max(0, Math.min(days, Math.round((at(today) - at(from)) / DAY) + 1));
+  return { share: days > 0 ? day / days : 1, day, days };
+}
+
+export async function payRoster(from: string, to: string, group?: 'A' | 'B', opts?: { clock?: boolean; accrue?: boolean }): Promise<PayRosterRow[]> {
   const supabase = await createServerSupabase();
   const { data } = await supabase.rpc('get_pay_roster', { p_from: from, p_to: to });
-  let rows = (data ?? []) as Array<Omit<PayRosterRow, 'hourlyPay' | 'unitPay' | 'salaryPay' | 'total'>>;
+  let rows = (data ?? []) as Array<Omit<PayRosterRow, 'hourlyPay' | 'unitPay' | 'salaryPay' | 'total' | 'hoursSource'>>;
   if (group) rows = rows.filter((r) => (r.payroll_group ?? 'A') === group);
+
+  // The crew punches in Connecteam, not on this site's clock, so paid hours come
+  // from the Connecteam time clocks. The cash forecast opts out (clock: false) and
+  // keeps its existing basis.
+  const clockHours = new Map<string, number>();
+  if (opts?.clock !== false) {
+    const clock = await readTimeClocks(from, to);
+    if (clock.ok) {
+      const link = matchStaffToClock(rows.map((r) => ({ id: r.staff_id, name: r.name })), clock.names);
+      for (const [staffId, userId] of link) {
+        const h = (clock.byUser.get(userId) ?? []).reduce((t, d) => t + d.hours, 0);
+        if (h > 0) clockHours.set(staffId, round2(h));
+      }
+    }
+  }
+
+  // Hours and units build up on their own as the period goes; fixed pay is
+  // accrued by the day so the running total is honest mid-period.
+  const share = opts?.accrue === false ? 1 : accruedShare(from, to).share;
+
   return rows.map((r) => {
-    const hourlyPay = round2(r.hours * (r.hourly_rate ?? 0));
+    const fromClock = clockHours.get(r.staff_id);
+    const hours = fromClock ?? r.hours;
+    const hourlyPay = round2(hours * (r.hourly_rate ?? 0));
     const unitPay = round2(r.units * (r.unit_rate ?? 0));
-    const salaryPay = r.salary_per_check ?? 0;
-    return { ...r, hourlyPay, unitPay, salaryPay, total: round2(hourlyPay + unitPay + salaryPay) };
+    const salaryFull = r.salary_per_check ?? 0;
+    const salaryPay = round2(salaryFull * share);
+    return { ...r, hours, hoursSource: fromClock != null ? 'connecteam' : 'site', hourlyPay, unitPay, salaryPay, salaryFull, total: round2(hourlyPay + unitPay + salaryPay) };
   });
+}
+
+/** People with hours on the Connecteam clock who are not on the Team page, so their pay cannot show. */
+export async function clockOnlyPeople(from: string, to: string): Promise<{ name: string; hours: number }[]> {
+  const clock = await readTimeClocks(from, to);
+  if (!clock.ok) return [];
+  const supabase = await createServerSupabase();
+  const { data } = await supabase.from('staff').select('id, name');
+  const linked = new Set(matchStaffToClock((data ?? []) as { id: string; name: string | null }[], clock.names).values());
+  return [...clock.byUser]
+    .filter(([userId]) => !linked.has(userId))
+    .map(([userId, days]) => ({ name: clock.names.get(userId) ?? `Connecteam user ${userId}`, hours: round2(days.reduce((t, d) => t + d.hours, 0)) }))
+    .filter((p) => p.hours > 0)
+    .sort((a, b) => b.hours - a.hours);
+}
+
+// ---- One person's period, day by day ------------------------------------------
+
+export interface PayDay {
+  date: string;
+  hours: number;
+  hourlyPay: number;
+  units: number;
+  unitPay: number;
+  total: number;
+  punches: Punch[];
+  entries: WorkerEntry[];
+}
+
+export interface PayDays {
+  days: PayDay[];
+  hours: number;
+  units: number;
+  hourlyPay: number;
+  unitPay: number;
+  salaryPay: number;       // fixed pay accrued so far
+  salaryFull: number;      // full fixed amount for the check
+  periodDay: number;       // which day of the period today is (capped at its length)
+  periodDays: number;
+  total: number;
+  clockOk: boolean;        // false when Connecteam did not answer
+  clockMessage?: string;
+  clockMatched: boolean;   // this person was found on the Connecteam clock
+}
+
+const chicagoDay = (isoTime: string) => new Date(isoTime).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
+
+/** Hours (Connecteam clock) and units (production log) for one person, one row per day worked. */
+export async function payDays(staff: Staff, from: string, to: string): Promise<PayDays> {
+  const supabase = await createServerSupabase();
+  const [{ data: pe }, clock] = await Promise.all([
+    supabase.from('production_entries')
+      .select('id, location, service_type, submitted_at, vehicle_year, vin_last6, model_type, note, photo_url, source')
+      .eq('staff_id', staff.id).gte('submitted_at', from).lt('submitted_at', nextDay(to))
+      .order('submitted_at', { ascending: true }),
+    readTimeClocks(from, to),
+  ]);
+  const userId = clock.ok ? matchStaffToClock([{ id: staff.id, name: staff.name }], clock.names).get(staff.id) : undefined;
+  const clockDays = userId ? clock.byUser.get(userId) ?? [] : [];
+
+  const hourlyRate = staff.hourly_rate ?? 0;
+  const unitRate = staff.unit_rate ?? 0;
+  const byDate = new Map<string, PayDay>();
+  const day = (date: string) => {
+    let d = byDate.get(date);
+    if (!d) { d = { date, hours: 0, hourlyPay: 0, units: 0, unitPay: 0, total: 0, punches: [], entries: [] }; byDate.set(date, d); }
+    return d;
+  };
+  for (const c of clockDays) { const d = day(c.date); d.hours = round2(d.hours + c.hours); d.punches.push(...c.punches); }
+  for (const e of (pe ?? []) as WorkerEntry[]) { const d = day(e.submitted_at ? chicagoDay(e.submitted_at) : from); d.units += 1; d.entries.push(e); }
+
+  const days = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)).map((d) => {
+    const hourlyPay = round2(d.hours * hourlyRate);
+    const unitPay = round2(d.units * unitRate);
+    return { ...d, hourlyPay, unitPay, total: round2(hourlyPay + unitPay) };
+  });
+  const hours = round2(days.reduce((t, d) => t + d.hours, 0));
+  const units = days.reduce((t, d) => t + d.units, 0);
+  // Pay is figured on the period totals, the same way the roster does it, so the
+  // two pages always agree to the cent.
+  const hourlyPay = round2(hours * hourlyRate);
+  const unitPay = round2(units * unitRate);
+  const accrual = accruedShare(from, to);
+  const salaryFull = staff.salary_per_check ?? 0;
+  const salaryPay = round2(salaryFull * accrual.share);
+  return { days, hours, units, hourlyPay, unitPay, salaryPay, salaryFull, periodDay: accrual.day, periodDays: accrual.days, total: round2(hourlyPay + unitPay + salaryPay), clockOk: clock.ok, clockMessage: clock.message, clockMatched: Boolean(userId) };
 }
 
 export async function recentLocations(limit = 8): Promise<string[]> {

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { getCurrentProfile, getStaff, payDetail, workerPay } from '@/lib/crm/data';
+import { getCurrentProfile, getStaff, payDays } from '@/lib/crm/data';
 import { asGroup, payDateLabel, payPeriodByIndex, payPeriodContaining, payPeriodLabel } from '@/lib/crm/pay';
 import { SERVICE_LABELS } from '@/lib/crm/types';
 import { CrmHeader, Empty } from '@/components/crm/ui';
@@ -10,8 +10,9 @@ export const dynamic = 'force-dynamic';
 const pad = (n: number) => String(n).padStart(2, '0');
 const usd = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n);
 const serviceLabel = (s: string | null) => (s && (SERVICE_LABELS as Record<string, string>)[s]) || s || 'Unit';
-const dt = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
-const tm = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+const dayLabel = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+const clockTime = (iso: string, timeZone: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone });
+const hrs = (n: number) => `${Math.round(n * 100) / 100} hr${n === 1 ? '' : 's'}`;
 
 export default async function PayDetailPage({ params, searchParams }: {
   params: Promise<{ staffId: string }>;
@@ -34,15 +35,15 @@ export default async function PayDetailPage({ params, searchParams }: {
   const idx = sp.p != null && /^-?\d+$/.test(sp.p) ? Number(sp.p) : current.index;
   const period = payPeriodByIndex(idx, group);
 
-  const [detail, pay] = await Promise.all([
-    payDetail(staffId, period.start, period.end),
-    workerPay(staff, period.start, period.end),
-  ]);
+  const pay = await payDays(staff, period.start, period.end);
+  const hourly = staff.hourly_rate != null;
+  const piece = staff.unit_rate != null;
+  const longDay = (h: number) => h > 14;
 
   return (
     <div className="mx-auto max-w-4xl">
-      <div className="mb-4">
-        <Link href={`/crm/pay?g=${group}&p=${idx}`} className="text-sm text-stone hover:text-ink">‹ Back to pay</Link>
+      <div className="mb-4 text-center">
+        <Link href={`/crm/pay?g=${group}&p=${idx}`} className="text-sm text-tulip hover:underline">Back to pay</Link>
       </div>
 
       <div className="mb-1 text-center">
@@ -56,85 +57,108 @@ export default async function PayDetailPage({ params, searchParams }: {
       {/* Pay summary */}
       <div className="mb-6 rounded-2xl border border-line bg-white p-5">
         <div className="flex items-baseline justify-between">
-          <span className="text-xs uppercase tracking-wider text-stone">Period pay</span>
+          <span className="text-xs uppercase tracking-wider text-stone">{pay.periodDay < pay.periodDays ? 'Earned so far' : 'Period pay'}</span>
           <span className="font-display text-3xl tabular-nums text-ink">{usd(pay.total)}</span>
         </div>
         <div className="mt-3 space-y-1.5 border-t border-line pt-3 text-sm">
-          <Row label={`${pay.hours} paid hrs${staff.hourly_rate != null ? ` × ${usd(pay.hourlyRate)}` : ' · no hourly rate'}`} value={usd(pay.hourlyPay)} />
-          <Row label={`${pay.units.toLocaleString('en-US')} units${staff.unit_rate != null ? ` × ${usd(pay.unitRate)}` : ' · no unit rate'}`} value={usd(pay.unitPay)} />
-          {pay.salaryPay > 0 && <Row label="Salary (per check)" value={usd(pay.salaryPay)} />}
+          <Row label={`${hrs(pay.hours)}${hourly ? ` × ${usd(staff.hourly_rate ?? 0)}` : ' · not paid by the hour'}`} value={hourly ? usd(pay.hourlyPay) : '—'} />
+          <Row label={`${pay.units.toLocaleString('en-US')} units${piece ? ` × ${usd(staff.unit_rate ?? 0)}` : ' · not paid by the unit'}`} value={piece ? usd(pay.unitPay) : '—'} />
+          {pay.salaryFull > 0 && (
+            <Row
+              label={pay.periodDay < pay.periodDays ? `Fixed pay, day ${pay.periodDay} of ${pay.periodDays} · ${usd(pay.salaryFull)} for the full check` : 'Fixed pay for the check'}
+              value={usd(pay.salaryPay)}
+            />
+          )}
         </div>
       </div>
 
-      {/* Shifts */}
-      <h2 className="mb-2 font-display text-lg">Shifts ({detail.shifts.length})</h2>
-      {detail.shifts.length === 0 ? (
-        <Empty>No completed shifts in this period.</Empty>
-      ) : (
-        <div className="mb-6 overflow-x-auto rounded-2xl border border-line bg-white">
-          <table className="w-full text-sm">
-            <thead className="border-b border-line text-left text-xs uppercase tracking-wider text-stone">
-              <tr>
-                <th className="px-4 py-3 font-medium">Date</th>
-                <th className="px-4 py-3 font-medium">In</th>
-                <th className="px-4 py-3 font-medium">Out</th>
-                <th className="px-4 py-3 font-medium">Raw</th>
-                <th className="px-4 py-3 font-medium">Break</th>
-                <th className="px-4 py-3 font-medium">Paid</th>
-                <th className="px-4 py-3 font-medium">Loc</th>
-              </tr>
-            </thead>
-            <tbody>
-              {detail.shifts.map((s, i) => (
-                <tr key={i} className="border-t border-line">
-                  <td className="px-4 py-2.5">{dt(s.clock_in)}</td>
-                  <td className="px-4 py-2.5">{tm(s.clock_in)}</td>
-                  <td className="px-4 py-2.5">{tm(s.clock_out)}</td>
-                  <td className="px-4 py-2.5 tabular-nums text-stone">{s.rawHours}</td>
-                  <td className="px-4 py-2.5 tabular-nums text-stone">{s.breakHours ? `−${s.breakHours}` : '—'}</td>
-                  <td className="px-4 py-2.5 tabular-nums font-medium text-ink">{s.paidHours}</td>
-                  <td className="px-4 py-2.5 text-xs">
-                    {s.clock_in_lat != null ? (
-                      <a href={`https://www.google.com/maps?q=${s.clock_in_lat},${s.clock_in_lng}`} target="_blank" rel="noreferrer" className="text-tulip hover:underline">📍</a>
-                    ) : '—'}
-                  </td>
-                </tr>
-              ))}
-              <tr className="border-t-2 border-line bg-blush/20 font-medium">
-                <td className="px-4 py-2.5" colSpan={5}>Total paid hours</td>
-                <td className="px-4 py-2.5 tabular-nums text-ink" colSpan={2}>{detail.paidHours}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+      {!pay.clockOk && (
+        <p role="alert" className="mb-4 rounded-2xl border border-[#FBBF24]/50 bg-[#FBBF24]/10 p-4 text-center text-sm text-ink">
+          Hours could not be read just now: {pay.clockMessage ?? 'Connecteam did not answer.'} Units below are still right. Reload to try again.
+        </p>
       )}
-      <p className="-mt-4 mb-6 text-xs text-stone">A 1-hour unpaid meal break is deducted from any shift of 8 hours or more.</p>
+      {pay.clockOk && !pay.clockMatched && (
+        <p className="mb-4 rounded-2xl border border-line p-4 text-center text-sm text-stone">
+          No one named {staff.name} was found on the Connecteam time clock, so no hours show. If they do clock in, check that the name here matches their name in Connecteam.
+        </p>
+      )}
 
-      {/* Units */}
-      <h2 className="mb-2 font-display text-lg">Units logged ({detail.entries.length})</h2>
-      {detail.entries.length === 0 ? (
-        <Empty>No units logged in this period.</Empty>
+      <h2 className="mb-1 text-center font-display text-lg">Day by day</h2>
+      <p className="mb-3 text-center text-xs text-stone">Tap a day to see the punches and the units behind it.</p>
+      {pay.days.length === 0 ? (
+        <Empty>No hours or units in this period yet.</Empty>
       ) : (
-        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {detail.entries.map((e) => {
-            const vehicle = [e.vehicle_year, e.model_type].filter(Boolean).join(' ');
-            return (
-              <li key={e.id} className="flex items-center gap-3 rounded-xl border border-line bg-white px-3 py-2.5">
-                {e.photo_url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={e.photo_url} alt="" className="h-10 w-10 shrink-0 rounded-lg border border-line object-cover" />
-                ) : (
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-ivory text-stone text-[10px]">no photo</span>
-                )}
-                <div className="min-w-0">
-                  <p className="truncate text-sm text-ink">{serviceLabel(e.service_type)} <span className="text-stone">· {e.location}</span></p>
-                  <p className="truncate text-xs text-stone">{[e.submitted_at ? dt(e.submitted_at) : null, vehicle || null, e.vin_last6 ? `…${e.vin_last6}` : null].filter(Boolean).join(' · ')}</p>
+        <ul className="space-y-2">
+          {pay.days.map((d) => (
+            <li key={d.date}>
+              <details className="group rounded-2xl border border-line bg-white open:border-tulip/50">
+                <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3.5 [&::-webkit-details-marker]:hidden">
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium text-ink">{dayLabel(d.date)}</span>
+                    <span className={'block text-xs ' + (longDay(d.hours) ? 'text-[#F87171]' : 'text-stone')}>
+                      {[d.hours > 0 ? hrs(d.hours) : null, d.units > 0 ? `${d.units} unit${d.units === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ')}
+                      {longDay(d.hours) ? ' · unusually long, check for a missed clock-out' : ''}
+                    </span>
+                  </span>
+                  {(hourly || piece) && <span className="shrink-0 font-medium tabular-nums text-ink">{usd(d.total)}</span>}
+                  <span aria-hidden className="shrink-0 text-stone transition-transform group-open:rotate-90">›</span>
+                </summary>
+
+                <div className="space-y-4 border-t border-line px-4 py-4 text-sm">
+                  <div>
+                    <p className="mb-1.5 text-xs uppercase tracking-wider text-stone">
+                      Hours{hourly && d.hours > 0 ? ` · ${hrs(d.hours)} × ${usd(staff.hourly_rate ?? 0)} = ${usd(d.hourlyPay)}` : ''}
+                    </p>
+                    {d.punches.length === 0 ? (
+                      <p className="text-stone">{d.hours > 0 ? `${hrs(d.hours)} on the time clock.` : 'No punch on the time clock this day.'}</p>
+                    ) : (
+                      <ul className="space-y-1.5">
+                        {d.punches.map((p, i) => (
+                          <li key={i} className="flex items-start justify-between gap-3">
+                            <span className="text-ink">
+                              {clockTime(p.in, p.timezone)} to {p.out ? clockTime(p.out, p.timezone) : <span className="text-[#FBBF24]">still clocked in</span>}
+                              {p.address ? <span className="block text-xs text-stone">{p.address}</span> : null}
+                            </span>
+                            {p.out ? <span className="shrink-0 tabular-nums text-stone">{hrs((new Date(p.out).getTime() - new Date(p.in).getTime()) / 3_600_000)}</span> : null}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {d.punches.length > 0 && <p className="mt-1.5 text-xs text-stone">Paid hours for the day are Connecteam’s figure, after any unpaid break.</p>}
+                  </div>
+
+                  <div>
+                    <p className="mb-1.5 text-xs uppercase tracking-wider text-stone">
+                      Units{piece && d.units > 0 ? ` · ${d.units} × ${usd(staff.unit_rate ?? 0)} = ${usd(d.unitPay)}` : d.units > 0 ? ` · ${d.units}` : ''}
+                    </p>
+                    {d.entries.length === 0 ? (
+                      <p className="text-stone">No units logged this day.</p>
+                    ) : (
+                      <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                        {d.entries.map((e) => {
+                          const vehicle = [e.vehicle_year, e.model_type].filter(Boolean).join(' ');
+                          return (
+                            <li key={e.id} className="rounded-lg border border-line px-3 py-2">
+                              <p className="truncate text-ink">{serviceLabel(e.service_type)} <span className="text-stone">· {e.location}</span></p>
+                              <p className="truncate text-xs text-stone">
+                                {[e.submitted_at ? clockTime(e.submitted_at, 'America/Chicago') : null, vehicle || null, e.vin_last6 ? `VIN …${e.vin_last6}` : null].filter(Boolean).join(' · ')}
+                              </p>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
                 </div>
-              </li>
-            );
-          })}
+              </details>
+            </li>
+          ))}
         </ul>
       )}
+
+      <p className="mt-4 text-center text-xs text-stone">
+        Hours come from the Connecteam time clock. Units come from the production log. Rates are set on the Team page.
+      </p>
     </div>
   );
 }
