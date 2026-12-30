@@ -260,6 +260,20 @@ function foldPnL(lines: RawLine[]): PnL {
 
 // ---- public reads -----------------------------------------------------------
 
+// All-time cash balance. One database call; the old way downloaded every bank
+// line since 2018 (about 48,000 rows, 48 requests) on every overview, forecast
+// and cash page. Falls back to that sum if the function is unavailable.
+const getLedgerCash = cache(async function getLedgerCash(): Promise<number> {
+  const { data, error } = await db().rpc('ledger_cash_balance_v1', { p_org_id: ORG_ID ?? null });
+  if (!error && data !== null && data !== undefined) return round2(num(data));
+  const cashLines = await fetchAll((lo, hi) =>
+    scoped(db().from('journal_entry_lines').select('debit,credit,account_type,posting,type'))
+      .or('account_type.ilike.%bank%,account_type.ilike.%cash%')
+      .range(lo, hi),
+  );
+  return round2(filterPosting(cashLines as RawLine[]).reduce((t, l) => t + num(l.debit) - num(l.credit), 0));
+});
+
 // Company-level P&L for a period + point-in-time cash / A/R / A/P. Mirrors the
 // pdslogix.net overview. Defaults to the current month, falling back to the most
 // recent month with activity.
@@ -280,14 +294,7 @@ export async function getCompanyFinancials(range?: { from?: string; to?: string 
     const pnl = foldPnL(lines);
 
     // Cash on hand: net of all cash/bank accounts, all-time (a balance, not a flow).
-    const cashLines = await fetchAll((lo, hi) =>
-      scoped(db().from('journal_entry_lines').select('debit,credit,account_type,posting,type'))
-        .or('account_type.ilike.%bank%,account_type.ilike.%cash%')
-        .range(lo, hi),
-    );
-    const cashBalance = round2(
-      filterPosting(cashLines as RawLine[]).reduce((s, l) => s + num(l.debit) - num(l.credit), 0),
-    );
+    const cashBalance = await getLedgerCash();
 
     const { receivables, payables, asOf } = await cashPosition();
 
