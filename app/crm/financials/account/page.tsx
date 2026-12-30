@@ -67,7 +67,7 @@ export default async function AccountDetailPage({ searchParams }: { searchParams
         <Empty>No entries in this account for that period.</Empty>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-line bg-white">
-          <table className="w-full text-sm">
+          <table className="stack-table w-full text-sm">
             <thead className="border-b border-line text-xs text-stone">
               <tr>
                 <th className="px-4 py-3 text-center font-medium">Date</th>
@@ -83,14 +83,14 @@ export default async function AccountDetailPage({ searchParams }: { searchParams
             <tbody className="divide-y divide-line">
               {d.lines.map((l, i) => (
                 <tr key={i} className="align-top hover:bg-blush/30">
-                  <td className="whitespace-nowrap px-4 py-2.5 text-stone">{fdate(l.date)}</td>
-                  {!account && <td className="px-4 py-2.5 text-stone">{l.account}</td>}
-                  <td className="px-4 py-2.5 text-stone">{l.type ?? ''}</td>
-                  <td className="whitespace-nowrap px-4 py-2.5">{l.entry ? <Link href={`/crm/financials/entry?n=${encodeURIComponent(l.entry)}&d=${l.date}${l.type ? `&t=${encodeURIComponent(l.type)}` : ''}`} className="text-tulip hover:underline">{l.number || l.entry}</Link> : <span className="text-stone">{l.number ?? ''}</span>}</td>
-                  <td className="px-4 py-2.5 text-ink">{l.name ?? ''}{l.klass ? <span className="block text-xs text-stone">{l.klass}</span> : null}</td>
-                  <td className="max-w-xs px-4 py-2.5 text-stone">{l.memo ?? ''}</td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-ink">{l.debit ? usd2(l.debit) : ''}</td>
-                  <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-ink">{l.credit ? usd2(l.credit) : ''}</td>
+                  <td data-label="Date" className="whitespace-nowrap px-4 py-2.5 text-stone">{fdate(l.date)}</td>
+                  {!account && <td data-label="Account" className="px-4 py-2.5 text-stone">{l.account}</td>}
+                  <td data-label="Type" className="px-4 py-2.5 text-stone">{l.type ?? ''}</td>
+                  <td data-label="Entry" className="whitespace-nowrap px-4 py-2.5">{l.entry ? <Link href={`/crm/financials/entry?n=${encodeURIComponent(l.entry)}&d=${l.date}${l.type ? `&t=${encodeURIComponent(l.type)}` : ''}`} className="text-tulip hover:underline">{l.number || l.entry}</Link> : <span className="text-stone">{l.number ?? ''}</span>}</td>
+                  <td data-primary="" className="px-4 py-2.5 text-ink">{l.name ?? ''}{l.klass ? <span className="block text-xs text-stone">{l.klass}</span> : null}</td>
+                  <td data-label="Memo" className="max-w-xs px-4 py-2.5 text-stone">{l.memo ?? ''}</td>
+                  <td data-label="Debit" className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-ink">{l.debit ? usd2(l.debit) : ''}</td>
+                  <td data-label="Credit" className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-ink">{l.credit ? usd2(l.credit) : ''}</td>
                 </tr>
               ))}
             </tbody>

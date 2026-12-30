@@ -53,10 +53,10 @@ export default async function EntryPage({ searchParams }: { searchParams: Promis
         </p>
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
-        <Kpi label="Debits" value={usd2(d.totalDebit)} />
-        <Kpi label="Credits" value={usd2(d.totalCredit)} />
-        <Kpi label="In balance" value={balanced ? 'Yes' : `Off by ${usd2(Math.abs(d.totalDebit - d.totalCredit))}`} bad={!balanced} />
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
+        <Kpi slim label="Debits" value={usd2(d.totalDebit)} />
+        <Kpi slim label="Credits" value={usd2(d.totalCredit)} />
+        <Kpi slim label="In balance" value={balanced ? 'Yes' : `Off by ${usd2(Math.abs(d.totalDebit - d.totalCredit))}`} bad={!balanced} />
       </div>
 
       <div className="flex justify-center">
@@ -64,7 +64,7 @@ export default async function EntryPage({ searchParams }: { searchParams: Promis
       </div>
 
       <div className="overflow-x-auto rounded-2xl border border-line bg-white">
-        <table className="w-full text-sm">
+        <table className="stack-table w-full text-sm">
           <thead className="border-b border-line text-xs text-stone">
             <tr>
               <th className="px-4 py-3 text-center font-medium">Account</th>
@@ -77,20 +77,20 @@ export default async function EntryPage({ searchParams }: { searchParams: Promis
           <tbody className="divide-y divide-line">
             {d.lines.map((l, i) => (
               <tr key={i} className="align-top hover:bg-blush/30">
-                <td className="px-4 py-2.5">
+                <td data-primary="" className="px-4 py-2.5">
                   <Link href={accountHref(l.account)} className="text-tulip hover:underline">{l.account}</Link>
                   {l.accountType ? <span className="block text-xs text-stone">{l.accountType}</span> : null}
                 </td>
-                <td className="px-4 py-2.5 text-ink">{l.name ?? ''}{l.klass ? <span className="block text-xs text-stone">{l.klass}</span> : null}</td>
-                <td className="max-w-sm px-4 py-2.5 text-stone">{l.memo ?? ''}</td>
-                <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-ink">{l.debit ? usd2(l.debit) : ''}</td>
-                <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-ink">{l.credit ? usd2(l.credit) : ''}</td>
+                <td data-label="Name" className="px-4 py-2.5 text-ink">{l.name ?? ''}{l.klass ? <span className="block text-xs text-stone">{l.klass}</span> : null}</td>
+                <td data-label="Memo" className="max-w-sm px-4 py-2.5 text-stone">{l.memo ?? ''}</td>
+                <td data-label="Debit" className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-ink">{l.debit ? usd2(l.debit) : ''}</td>
+                <td data-label="Credit" className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-ink">{l.credit ? usd2(l.credit) : ''}</td>
               </tr>
             ))}
             <tr className="border-t-2 border-line font-medium">
-              <td className="px-4 py-2.5 text-ink" colSpan={3}>Total</td>
-              <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-ink">{usd2(d.totalDebit)}</td>
-              <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-ink">{usd2(d.totalCredit)}</td>
+              <td data-primary="" className="px-4 py-2.5 text-ink" colSpan={3}>Total</td>
+              <td data-label="Debit" className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-ink">{usd2(d.totalDebit)}</td>
+              <td data-label="Credit" className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-ink">{usd2(d.totalCredit)}</td>
             </tr>
           </tbody>
         </table>

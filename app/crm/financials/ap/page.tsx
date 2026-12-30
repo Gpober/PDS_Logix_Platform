@@ -47,28 +47,28 @@ export default async function ApPage() {
 
       {rows.length === 0 ? <Empty>No open payables.</Empty> : differs && owed === 0 ? null : (
         <div className="overflow-x-auto rounded-2xl border border-line bg-white">
-          <table className="w-full text-sm">
+          <table className="stack-table w-full text-sm">
             <thead className="border-b border-line text-left text-xs uppercase tracking-wider text-stone">
               <tr><th className="px-4 py-3 font-medium">Vendor</th><th className="px-4 py-3 font-medium">Current</th><th className="px-4 py-3 font-medium">31–60</th><th className="px-4 py-3 font-medium">61–90</th><th className="px-4 py-3 font-medium">90+</th><th className="px-4 py-3 font-medium">Total</th></tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.vendor} className="border-t border-line hover:bg-blush/30">
-                  <td className="px-4 py-2.5 text-ink"><Link href={detailHref({ account: 'Accounts Payable (A/P)', name: r.vendor, title: `Payables — ${r.vendor}`, norm: 'credit', back: 'balance-sheet' })} title="See what the books hold for this vendor" className="hover:text-tulip hover:underline">{r.vendor}</Link></td>
-                  <td className="px-4 py-2.5 tabular-nums text-stone">{r.current ? usd2(r.current) : '—'}</td>
-                  <td className="px-4 py-2.5 tabular-nums text-stone">{r.d31_60 ? usd2(r.d31_60) : '—'}</td>
-                  <td className="px-4 py-2.5 tabular-nums text-stone">{r.d61_90 ? usd2(r.d61_90) : '—'}</td>
-                  <td className={'px-4 py-2.5 tabular-nums ' + (r.d90_plus ? 'text-[#B91C1C]' : 'text-stone')}>{r.d90_plus ? usd2(r.d90_plus) : '—'}</td>
-                  <td className="px-4 py-2.5 font-medium tabular-nums text-ink"><Link href={detailHref({ account: 'Accounts Payable (A/P)', name: r.vendor, title: `Payables — ${r.vendor}`, norm: 'credit', back: 'balance-sheet' })} className="underline decoration-dotted underline-offset-4 hover:text-tulip">{usd2(r.total)}</Link></td>
+                  <td data-primary="" className="px-4 py-2.5 text-ink"><Link href={detailHref({ account: 'Accounts Payable (A/P)', name: r.vendor, title: `Payables — ${r.vendor}`, norm: 'credit', back: 'balance-sheet' })} title="See what the books hold for this vendor" className="hover:text-tulip hover:underline">{r.vendor}</Link></td>
+                  <td data-label="Current" className="px-4 py-2.5 tabular-nums text-stone">{r.current ? usd2(r.current) : '—'}</td>
+                  <td data-label="31 to 60 days" className="px-4 py-2.5 tabular-nums text-stone">{r.d31_60 ? usd2(r.d31_60) : '—'}</td>
+                  <td data-label="61 to 90 days" className="px-4 py-2.5 tabular-nums text-stone">{r.d61_90 ? usd2(r.d61_90) : '—'}</td>
+                  <td data-label="Over 90 days" className={'px-4 py-2.5 tabular-nums ' + (r.d90_plus ? 'text-[#B91C1C]' : 'text-stone')}>{r.d90_plus ? usd2(r.d90_plus) : '—'}</td>
+                  <td data-label="Total" className="px-4 py-2.5 font-medium tabular-nums text-ink"><Link href={detailHref({ account: 'Accounts Payable (A/P)', name: r.vendor, title: `Payables — ${r.vendor}`, norm: 'credit', back: 'balance-sheet' })} className="underline decoration-dotted underline-offset-4 hover:text-tulip">{usd2(r.total)}</Link></td>
                 </tr>
               ))}
               <tr className="border-t-2 border-line bg-blush/20 font-medium">
-                <td className="px-4 py-2.5">Total</td>
-                <td className="px-4 py-2.5 tabular-nums">{usd2(totals.current)}</td>
-                <td className="px-4 py-2.5 tabular-nums">{usd2(totals.d31_60)}</td>
-                <td className="px-4 py-2.5 tabular-nums">{usd2(totals.d61_90)}</td>
-                <td className="px-4 py-2.5 tabular-nums">{usd2(totals.d90_plus)}</td>
-                <td className="px-4 py-2.5 tabular-nums text-ink">{usd2(totals.total)}</td>
+                <td data-primary="" className="px-4 py-2.5">Total</td>
+                <td data-label="Current" className="px-4 py-2.5 tabular-nums">{usd2(totals.current)}</td>
+                <td data-label="31 to 60 days" className="px-4 py-2.5 tabular-nums">{usd2(totals.d31_60)}</td>
+                <td data-label="61 to 90 days" className="px-4 py-2.5 tabular-nums">{usd2(totals.d61_90)}</td>
+                <td data-label="Over 90 days" className="px-4 py-2.5 tabular-nums">{usd2(totals.d90_plus)}</td>
+                <td data-label="Total" className="px-4 py-2.5 tabular-nums text-ink">{usd2(totals.total)}</td>
               </tr>
             </tbody>
           </table>
