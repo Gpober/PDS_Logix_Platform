@@ -3,7 +3,7 @@ import { createServerSupabase } from '@/lib/supabase/server';
 import { listAccounts, zernioConfigured } from '@/lib/integrations/zernio';
 import { booksConfigured } from '@/lib/integrations/pdsbooks';
 import { googleStatus } from '@/lib/integrations/google';
-import { isPlaidConfigured } from '@/lib/integrations/plaid';
+import { isPlaidConfigured, plaidKeysWork } from '@/lib/integrations/plaid';
 
 // The setup checklist: what is connected and what is still to do. Every check
 // reads the real thing, so a step ticks itself when the work is done.
@@ -33,13 +33,14 @@ export async function getSetupSteps(ms = 6000): Promise<SetupStep[]> {
   const svc = serviceConfigured() ? createServiceSupabase() : null;
   const count = (q: PromiseLike<{ count: number | null }>) => safe(q.then((r) => r.count ?? 0), 0);
 
-  const [banks, connectors, goals, social, books, g] = await Promise.all([
+  const [banks, connectors, goals, social, books, g, bankReady] = await Promise.all([
     svc ? count(svc.from('plaid_items').select('*', { count: 'exact', head: true })) : 0,
     svc ? count(svc.from('mcp_connectors').select('*', { count: 'exact', head: true }).is('revoked_at', null)) : 0,
     count(sb.from('production_goals').select('*', { count: 'exact', head: true })),
     zernioConfigured() ? safe(listAccounts().then((a) => a.filter((x) => x.active)), []) : [],
     Promise.resolve(booksConfigured()),
     safe(googleStatus(), { configured: false, connected: false, email: null, canReadMail: false, canSendMail: false, canReadDrive: false }),
+    isPlaidConfigured() ? safe(plaidKeysWork(), true) : false,
   ]);
 
   return [
@@ -67,7 +68,7 @@ export async function getSetupSteps(ms = 6000): Promise<SetupStep[]> {
       href: '/crm/settings',
       action: banks > 0 ? 'Manage in Settings' : 'Connect the bank',
       minutes: 3,
-      waiting: banks === 0 && !isPlaidConfigured(),
+      waiting: banks === 0 && !bankReady,
       how: [
         'Open Settings and find Bank connections.',
         'Press Connect a bank and search for Seacoast.',
@@ -87,7 +88,7 @@ export async function getSetupSteps(ms = 6000): Promise<SetupStep[]> {
       minutes: 2,
       waiting: !g.connected && !g.configured,
       how: [
-        'Open Settings and find Google.',
+        'Open Settings and find Google: mailbox and Drive.',
         'Press Connect Google and choose nelson@pdslogix.net.',
         'If Google says it hasn’t verified this app, press Advanced, then Go to PDS Logix Admin. That screen shows because the app is private to PDS.',
         'Tick every box Google lists (mail, Drive, calendar) and press Continue.',
@@ -107,7 +108,7 @@ export async function getSetupSteps(ms = 6000): Promise<SetupStep[]> {
       how: [
         'Have the logins for each PDS account handy: Facebook, Instagram, LinkedIn, TikTok, whichever you use.',
         'Open Settings and find Social media.',
-        'Press the network you want to add. It opens that network’s own sign-in page.',
+        'Press Connect beside the network you want to add. It opens that network’s own sign-in page.',
         'Sign in and approve access. For Facebook and Instagram, pick the PDS business page, not your personal profile.',
         'Repeat for each network. Each one shows as connected when it is done.',
         'Open Social media in the menu to plan the first post on the calendar. Nothing posts until you schedule it.',
@@ -124,7 +125,7 @@ export async function getSetupSteps(ms = 6000): Promise<SetupStep[]> {
       minutes: 1,
       how: [
         'Open Production.',
-        'Enter the number of units you want this month and save.',
+        'On the goal card, press Set goal, enter the number of units you want this month, and save.',
         'The home page then shows units so far against that target, and whether you are on pace.',
       ],
     },
@@ -135,11 +136,11 @@ export async function getSetupSteps(ms = 6000): Promise<SetupStep[]> {
       done: connectors > 0,
       detail: connectors > 0 ? `${connectors} active link${connectors === 1 ? '' : 's'}.` : 'No connector link yet.',
       href: '/crm/settings',
-      action: connectors > 0 ? 'Manage links' : 'Create a link',
+      action: connectors > 0 ? 'Manage connectors' : 'Create a connector',
       minutes: 3,
       how: [
-        'Open Settings and find AI connector.',
-        'Press Create a link, give it a name such as Nelson’s phone, and copy the link it shows. It is shown once.',
+        'Open Settings and find AI connectors.',
+        'Type a name such as Nelson’s phone and press Create connector. Copy the link it shows: it is shown once.',
         'In Claude, open Settings, then Connectors, then Add custom connector.',
         'Paste the link, name it PDS Logix, and save.',
         'Ask Claude: what did PDS produce this week? If it answers with real numbers, it is working.',
