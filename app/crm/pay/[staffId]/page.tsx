@@ -43,7 +43,7 @@ export default async function PayDetailPage({ params, searchParams }: {
   return (
     <div className="mx-auto max-w-4xl">
       <div className="mb-4 text-center">
-        <Link href={`/crm/pay?g=${group}&p=${idx}`} className="text-sm text-tulip hover:underline">Back to pay</Link>
+        <Link href={`/crm/pay?run=${group === 'B' ? idx + 1 : idx}`} className="text-sm text-tulip hover:underline">Back to pay</Link>
       </div>
 
       <div className="mb-1 text-center">

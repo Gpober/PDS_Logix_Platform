@@ -15,6 +15,8 @@ export interface PayExportRow {
   unitPay: number;
   salaryPay: number;
   total: number;
+  periodStart?: string; // this person's own work period, when a run mixes groups
+  periodEnd?: string;
 }
 
 function csvCell(v: string | number | null): string {
@@ -43,7 +45,7 @@ export function PayExportButton({ rows, periodStart, periodEnd, payDate, group }
         first, last, r.email ?? '', r.payroll_group,
         r.hours, r.units, r.hourly_rate ?? '', r.unit_rate ?? '',
         r.hourlyPay.toFixed(2), r.unitPay.toFixed(2), r.salaryPay.toFixed(2), r.total.toFixed(2),
-        periodStart, periodEnd, payDate,
+        r.periodStart ?? periodStart, r.periodEnd ?? periodEnd, payDate,
       ].map(csvCell).join(',');
     });
     const csv = [headers.join(','), ...body].join('\n');
@@ -51,7 +53,7 @@ export function PayExportButton({ rows, periodStart, periodEnd, payDate, group }
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `payroll_group-${group}_${periodStart}_to_${periodEnd}.csv`;
+    a.download = group === 'A-and-B' ? `payroll_paid-${payDate}.csv` : `payroll_group-${group}_${periodStart}_to_${periodEnd}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
