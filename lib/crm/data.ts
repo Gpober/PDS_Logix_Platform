@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { FIRST_PAYROLL_OF_MONTH_ONLY, fixedPayThisCheck, payPeriodContaining } from './pay';
 import { matchStaffToClock, readTimeClocks, type Punch } from '@/lib/connecteam/timeclock';
 import { createServerSupabase } from '@/lib/supabase/server';
@@ -30,7 +31,9 @@ import { productionSummaryFromSource, workerProductionFromSource } from '@/lib/p
 // All reads use the request-scoped server client, so RLS runs as the logged-in
 // user. Owner/admin/member all get full read access to the CRM.
 
-export async function getCurrentProfile(): Promise<Profile | null> {
+// Called by the CRM layout and again by most pages; cached so one page load
+// makes the two round trips (auth, profile) once instead of twice.
+export const getCurrentProfile = cache(async function getCurrentProfile(): Promise<Profile | null> {
   const supabase = await createServerSupabase();
   const {
     data: { user },
@@ -42,7 +45,7 @@ export async function getCurrentProfile(): Promise<Profile | null> {
     .eq('id', user.id)
     .maybeSingle();
   return (data as Profile) ?? null;
-}
+});
 
 // ---- Clients ---------------------------------------------------------------
 

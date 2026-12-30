@@ -2,6 +2,7 @@ import { createServerSupabase } from '@/lib/supabase/server';
 import { getCashFlow, getCashFreshness, getCompanyFinancials } from '@/lib/integrations/pdsbooks';
 import { getPlaidCashTotal } from '@/lib/integrations/plaid';
 import { payRoster } from './data';
+import { cache } from 'react';
 import { payPeriodByIndex, payPeriodContaining, type PayGroup } from './pay';
 
 // Smarter cash forecast: start from last Friday's end-of-day cash (Plaid, locked
@@ -84,14 +85,22 @@ export async function getForecastAnchor(): Promise<ForecastAnchor> {
 // Payroll for a group's period: actual once the period has ended, otherwise an
 // estimate — the current period accrues live (floored at last period's run rate),
 // future periods use the run rate.
+// One roster read per (window, group) per request: the current and previous
+// period of each group are asked for repeatedly, and each read hits the pay
+// roster and the Connecteam time clocks.
+const rosterTotal = cache(async (from: string, to: string, group: PayGroup): Promise<number> => {
+  const roster = await payRoster(from, to, group);
+  return round2(roster.reduce((s, r) => s + r.total, 0));
+});
+
 async function periodPayroll(group: PayGroup, index: number, today: string): Promise<{ amount: number; basis: string }> {
   const period = payPeriodByIndex(index, group);
-  const roster = await payRoster(period.start, period.end, group, { clock: false, accrue: false });
-  const total = round2(roster.reduce((s, r) => s + r.total, 0));
-  if (period.end < today) return { amount: total, basis: 'actual' };
   const prev = payPeriodByIndex(index - 1, group);
-  const prevRoster = await payRoster(prev.start, prev.end, group, { clock: false, accrue: false });
-  const runRate = round2(prevRoster.reduce((s, r) => s + r.total, 0));
+  const [total, runRate] = await Promise.all([
+    rosterTotal(period.start, period.end, group),
+    period.end < today ? Promise.resolve(0) : rosterTotal(prev.start, prev.end, group),
+  ]);
+  if (period.end < today) return { amount: total, basis: 'actual' };
   const coversToday = period.start <= today && today <= period.end;
   return { amount: coversToday ? Math.max(total, runRate) : runRate, basis: coversToday ? 'accruing' : 'projected' };
 }
@@ -130,7 +139,9 @@ export async function buildCashForecast(opts?: { weeks?: number }): Promise<Cash
     }
   }
 
-  // Payroll on each upcoming A/B payday (live accrual).
+  // Payroll on each upcoming A/B payday (live accrual). All periods are read at
+  // once instead of one after another.
+  const due: { group: PayGroup; period: ReturnType<typeof payPeriodByIndex>; b: number }[] = [];
   for (const group of ['A', 'B'] as const) {
     const startIdx = payPeriodContaining(today, group).index - 1; // catch a just-passed payday too
     for (let k = 0; k <= weeks; k++) {
@@ -138,15 +149,18 @@ export async function buildCashForecast(opts?: { weeks?: number }): Promise<Cash
       if (period.payDate <= anchor.date) continue;
       if (period.payDate > horizonEnd) break;
       const b = bucketOf(period.payDate);
-      if (!b) continue;
-      const est = await periodPayroll(group, period.index, today);
-      if (est.amount > 0) {
-        wk[b - 1].outflow += est.amount;
-        wk[b - 1].payroll += est.amount;
-        wk[b - 1].items.push({ label: `Payroll ${group} · ${est.basis}`, amount: est.amount, date: period.payDate, kind: 'payroll', basis: est.basis });
-      }
+      if (b) due.push({ group, period, b });
     }
   }
+  const estimates = await Promise.all(due.map((d) => periodPayroll(d.group, d.period.index, today)));
+  due.forEach((d, i) => {
+    const est = estimates[i];
+    if (est.amount > 0) {
+      wk[d.b - 1].outflow += est.amount;
+      wk[d.b - 1].payroll += est.amount;
+      wk[d.b - 1].items.push({ label: `Payroll ${d.group} · ${est.basis}`, amount: est.amount, date: d.period.payDate, kind: 'payroll', basis: est.basis });
+    }
+  });
 
   // Manual adjustments (expected in/out the books don't know about). Signed:
   // positive = money in, negative = money out. Bucketed by their Friday.
