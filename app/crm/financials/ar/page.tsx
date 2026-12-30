@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { getArAging } from '@/lib/integrations/pdsbooks';
 import { ExportButton } from '@/components/crm/ExportButton';
 import { Empty } from '@/components/crm/ui';
+import { InvoiceRow } from '@/components/crm/InvoiceRow';
 import { BooksNote, Kpi, usd, usd2 } from '@/components/crm/FinReport';
 
 export const dynamic = 'force-dynamic';
@@ -101,18 +102,7 @@ export default async function ArPage({ searchParams }: { searchParams: Promise<{
               </thead>
               <tbody className="divide-y divide-line">
                 {shown.map((i) => (
-                  <tr key={i.number} className="hover:bg-blush/30">
-                    <td data-label="Invoice" className="px-4 py-2.5 text-center"><Link href={`/crm/financials/invoice?n=${encodeURIComponent(i.number)}`} className="text-tulip hover:underline">{i.number}</Link></td>
-                    <td data-primary="" className="px-4 py-2.5 text-ink">
-                      {i.customer}
-                      {i.location && !i.customer.includes(i.location) ? <span className="block text-xs text-stone">{i.location}</span> : null}
-                      {i.source === 'qbo_migration' ? <span className="block text-xs text-stone">Carried over from QuickBooks</span> : null}
-                    </td>
-                    <td data-label="Dated" className="whitespace-nowrap px-4 py-2.5 text-center text-stone">{fd(i.date)}</td>
-                    <td data-label="Due" className="whitespace-nowrap px-4 py-2.5 text-center text-stone">{fd(i.due)}</td>
-                    <td data-label="Days late" className={'px-4 py-2.5 text-center tabular-nums ' + (i.daysPastDue > 0 ? 'text-[#F87171]' : 'text-stone')}>{i.daysPastDue > 0 ? i.daysPastDue : 'Not due'}</td>
-                    <td data-label="Balance" className="whitespace-nowrap px-4 py-2.5 text-right font-medium tabular-nums"><Link href={`/crm/financials/invoice?n=${encodeURIComponent(i.number)}`} className="text-ink hover:text-tulip hover:underline">{usd2(i.balance)}</Link></td>
-                  </tr>
+                  <InvoiceRow key={i.number} inv={i} />
                 ))}
               </tbody>
             </table>
