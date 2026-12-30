@@ -1,3 +1,4 @@
+import { BackButton } from '@/components/crm/BackButton';
 import Link from 'next/link';
 import { getEntryDetail } from '@/lib/integrations/pdsbooks';
 import { Empty } from '@/components/crm/ui';
@@ -40,6 +41,7 @@ export default async function EntryPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="space-y-6">
+      <BackButton />
       <div className="text-center">
         <h2 className="font-display text-2xl">Entry {d.entry}</h2>
         <p className="mt-1 text-sm text-stone">

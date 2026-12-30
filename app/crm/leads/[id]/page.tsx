@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { BackButton } from '@/components/crm/BackButton';
 import { notFound } from 'next/navigation';
 import { getLead } from '@/lib/crm/data';
 import { deleteLead } from '@/lib/crm/actions';
@@ -39,9 +39,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
 
   return (
     <div className="mx-auto max-w-3xl">
-      <Link href="/crm/leads" className="text-sm text-stone hover:text-ink">
-        ← Back to leads
-      </Link>
+      <BackButton href="/crm/leads" label="Back to leads" />
 
       <div className="mb-6 mt-2 flex flex-wrap items-start justify-between gap-3">
         <div>

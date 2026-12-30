@@ -1,3 +1,4 @@
+import { BackButton } from '@/components/crm/BackButton';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getCurrentProfile, getStaff, payDays } from '@/lib/crm/data';
@@ -45,9 +46,7 @@ export default async function PayDetailPage({ params, searchParams }: {
 
   return (
     <div className="mx-auto max-w-4xl">
-      <div className="mb-4 text-center">
-        <Link href={`/crm/pay?run=${group === 'B' ? idx + 1 : idx}`} className="text-sm text-tulip hover:underline">Back to pay</Link>
-      </div>
+      <BackButton href={`/crm/pay?run=${group === 'B' ? idx + 1 : idx}`} label="Back to pay" />
 
       <div className="mb-1 text-center">
         <h1 className="font-display text-2xl text-ink">{staff.name}</h1>
