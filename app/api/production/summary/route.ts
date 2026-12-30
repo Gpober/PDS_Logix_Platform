@@ -27,13 +27,16 @@ export async function GET(req: Request) {
   };
   const location = url.searchParams.get('location') || undefined;
   const month = url.searchParams.get('month') || undefined; // 'YYYY-MM' focus month for the goal
+  // Stored first: the synced copy answers at once. ?live=1 (the dashboard's
+  // "Refresh live" button) asks Connecteam directly, which can take many seconds.
+  const prefer = url.searchParams.get('live') === '1' ? ('auto' as const) : ('stored' as const);
 
   // A live read needs a bounded window — an unbounded "everything on record"
   // request is served from the copy, which is what holds the full history.
   const to = day('to') ?? ymd(new Date());
   const from = day('from') ?? ymd(new Date(Date.parse(`${to}T00:00:00Z`) - (DEFAULT_DAYS - 1) * 86400_000));
 
-  const { summary, read } = await productionSummaryFromSource({ from, to, location });
+  const { summary, read } = await productionSummaryFromSource({ from, to, location, prefer });
 
   let goal = null as null | { target: number; actual: number; location: string | null; period: string };
   if (month && /^\d{4}-\d{2}$/.test(month)) {
@@ -47,6 +50,7 @@ export async function GET(req: Request) {
       from: monthStart,
       to: monthEnd,
       location,
+      prefer,
     });
     goal = { target, actual: monthSummary.total_units, location: location ?? null, period: month };
   }
