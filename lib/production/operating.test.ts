@@ -87,3 +87,32 @@ test('location and service helpers', () => {
   assert.equal(serviceKind('Retake (15+3 Photos)'), 'retake');
   assert.equal(serviceKind('Audit'), null);
 });
+
+import { crUnitsForHalf, payableUnits } from './operating.ts';
+
+test('pay the lower of Connecteam and Manheim; a half not billed yet pays Connecteam and settles later', () => {
+  const production = [
+    ...Array(291).fill({ location: 'Manheim Dallas', staff_name: 'David Munoz', service_type: 'Condition Report' }),
+    ...Array(257).fill({ location: 'Manheim Dallas', staff_name: 'Maximus Matthews', service_type: 'Condition Report' }),
+    ...Array(178).fill({ location: 'Manheim Dallas', staff_name: 'Kevin Josue Arevalo Arevalo', service_type: 'Condition Report' }),
+    { location: 'Manheim Atlanta', staff_name: 'Luis Bonilla', service_type: 'Condition Report' }, // on the roster, nothing recorded in Dallas
+  ];
+  const revenue = [
+    inc('dmunoz', CR, 'Condition Reports', 5752.5), inc('mmathew', CR, 'Condition Reports', 3997.5), inc('Karevalo', CR, 'Condition Reports', 3802.5), inc('lbonilla', CR, 'Condition Reports', 97.5),
+  ];
+  const settled = crUnitsForHalf({ revenue, production, location: 'Manheim Dallas' });
+  const rows = payableUnits(settled.recorded, settled.billed, settled.roster);
+  const by = (n: string) => rows.find((r) => r.name === n)!;
+  assert.equal(by('David Munoz').payable, 291);      // Manheim counted 295, recorded 291
+  assert.equal(by('Maximus Matthews').payable, 205); // recorded 257, Manheim 205
+  assert.equal(by('Maximus Matthews').settleUp, 52);
+  assert.equal(by('Kevin Josue Arevalo Arevalo').payable, 178);
+  assert.equal(by('Luis Bonilla').payable, 0);       // billed 5, nothing recorded
+  assert.ok(rows.every((r) => r.settleUp >= 0));
+
+  const provisional = crUnitsForHalf({ revenue: [], production, location: 'Manheim Dallas' });
+  assert.equal(provisional.billed, null);
+  const prov = payableUnits(provisional.recorded, provisional.billed, provisional.roster);
+  assert.equal(prov.find((r) => r.name === 'Maximus Matthews')!.payable, 257);
+  assert.ok(prov.every((r) => !r.settled && r.settleUp === 0));
+});

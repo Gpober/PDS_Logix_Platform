@@ -196,3 +196,65 @@ export function buildOperating(input: { revenue: GlLine[]; labor: GlLine[]; prod
   }
   return out.filter((l) => l.revenue !== 0 || l.labor !== 0).sort((a, c) => c.revenue - a.revenue);
 }
+
+
+// ---- What each person is payable ---------------------------------------------
+// Piecework pays the LOWER of what Connecteam recorded and what Manheim's own
+// count billed. Payroll runs a few days before Manheim's count is in, so a half
+// that is not billed yet is paid on Connecteam alone (provisional) and settled
+// once its invoice lines exist. Provisional pay is the recorded number and the
+// settled number can only be lower, so a settle-up is only ever a deduction.
+
+export interface PayableRow {
+  name: string;
+  matched: boolean;
+  recorded: number;      // Connecteam units in the half
+  billed: number | null; // Manheim's count credited to this person; null until the half is billed
+  payable: number;       // lower of the two once settled, else recorded
+  settleUp: number;      // units paid provisionally that Manheim did not count (never negative)
+  settled: boolean;
+}
+
+/**
+ * `billedUnits` is null when the half has no invoice lines yet. A person with no
+ * billed line in a half that is billed counts as zero for Manheim.
+ */
+export function payableUnits(
+  recordedByPerson: Map<string, number>,
+  billedByPerson: Map<string, number> | null,
+  roster: string[],
+): PayableRow[] {
+  const names = new Set<string>([...recordedByPerson.keys(), ...(billedByPerson?.keys() ?? [])]);
+  const out: PayableRow[] = [];
+  for (const name of names) {
+    const recorded = recordedByPerson.get(name) ?? 0;
+    const billed = billedByPerson ? (billedByPerson.get(name) ?? 0) : null;
+    const settled = billedByPerson != null;
+    const payable = settled ? Math.min(recorded, billed ?? 0) : recorded;
+    out.push({ name, matched: roster.includes(name), recorded, billed, payable, settleUp: settled ? recorded - payable : 0, settled });
+  }
+  return out.filter((r) => r.recorded > 0 || (r.billed ?? 0) > 0).sort((a, b) => b.settleUp - a.settleUp || b.recorded - a.recorded || a.name.localeCompare(b.name));
+}
+
+/** Condition-report units per person from the books' invoice lines, and per person from production. */
+export function crUnitsForHalf(input: { revenue: GlLine[]; production: ProdRow[]; location: string }): { recorded: Map<string, number>; billed: Map<string, number> | null; roster: string[] } {
+  const roster = [...new Set(input.production.map((p) => (p.staff_name ?? '').trim()).filter(Boolean))];
+  const rate = rateFor(input.location, 'Condition Reports');
+  const recorded = new Map<string, number>();
+  for (const p of input.production) {
+    if (p.location !== input.location) continue;
+    const kind = serviceKind(p.service_type);
+    if (!kind || kind === 'retake' || kind.department !== 'Condition Reports') continue;
+    const name = canonicalPerson(p.staff_name, roster).name;
+    recorded.set(name, (recorded.get(name) ?? 0) + 1);
+  }
+  const lines = input.revenue.filter((l) => locationOfCustomer(l.customer) === input.location && departmentOfClass(l.klass, l.account) === 'Condition Reports');
+  if (!lines.length || !rate) return { recorded, billed: null, roster };
+  const billed = new Map<string, number>();
+  for (const l of lines) {
+    const amount = r2(l.credit - l.debit);
+    const name = canonicalPerson(l.memo, roster).name;
+    billed.set(name, (billed.get(name) ?? 0) + Math.round(amount / rate));
+  }
+  return { recorded, billed, roster };
+}

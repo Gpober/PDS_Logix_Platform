@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { getCurrentProfile } from '@/lib/crm/data';
-import { getOperating } from '@/lib/production/operatingData';
+import { billingHalf, getOperating, getPayable } from '@/lib/production/operatingData';
 import { PHOTO_15_3_WEIGHT } from '@/lib/production/operating';
 import { CrmHeader, Empty, Table, Td, Th } from '@/components/crm/ui';
 import { BooksNote, Kpi, usd, usd2 } from '@/components/crm/FinReport';
@@ -27,12 +27,24 @@ function month(param?: string): { key: string; from: string; to: string; label: 
   };
 }
 
-export default async function OperatingPage({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
+export default async function OperatingPage({ searchParams }: { searchParams: Promise<{ m?: string; h?: string }> }) {
   const profile = await getCurrentProfile();
   if (!(profile?.role === 'owner' || profile?.role === 'admin')) {
     return (<><CrmHeader title="Operating" /><Empty>Operating is owner/admin-only and isn’t available on your account.</Empty></>);
   }
-  const p = month((await searchParams).m);
+  const sp = await searchParams;
+  const p = month(sp.m);
+  const half = billingHalf(sp.h ?? '') ?? (() => {
+    // The half that has most recently ended: the one whose pay is being settled.
+    const t = new Date();
+    const d = t.getUTCDate();
+    const y = t.getUTCFullYear(), mo = t.getUTCMonth() + 1;
+    if (d >= 16) return billingHalf(`${y}-${pad(mo)}-1`)!;
+    const pm = mo === 1 ? 12 : mo - 1, py = mo === 1 ? y - 1 : y;
+    return billingHalf(`${py}-${pad(pm)}-2`)!;
+  })();
+  const halfKey = sp.h && billingHalf(sp.h) ? sp.h : `${half.from.slice(0, 7)}-${half.from.endsWith('01') ? 1 : 2}`;
+  const payable = await getPayable({ from: half.from, to: half.to });
   const res = await getOperating({ from: p.from, to: p.to });
   if (res.status === 'not_configured') return <BooksNote />;
   if (res.status === 'error') return <Empty>Couldn’t read the books: {res.message}</Empty>;
@@ -64,6 +76,8 @@ export default async function OperatingPage({ searchParams }: { searchParams: Pr
         <Kpi label="Margin" value={usd(margin)} sub={total.revenue > 0 ? `${Math.round((margin / total.revenue) * 1000) / 10}%` : undefined} bad={margin < 0} />
         <Kpi label="Retakes not billed" value={String(res.locations.reduce((t, l) => t + l.retakes, 0))} sub="recorded in production" />
       </div>
+
+      <PayableSection halfKey={halfKey} label={half.label} result={payable} />
 
       {res.locations.length === 0 && <Empty>Nothing billed or accrued in {p.label}.</Empty>}
 
@@ -113,5 +127,53 @@ export default async function OperatingPage({ searchParams }: { searchParams: Pr
         Photo and detail pay is hourly or flat, so margin by person is a guide, not a rate.
       </p>
     </div>
+  );
+}
+
+function PayableSection({ halfKey, label, result }: { halfKey: string; label: string; result: Awaited<ReturnType<typeof getPayable>> }) {
+  const [y, m, h] = halfKey.split('-').map(Number);
+  const shift = (d: number) => {
+    let idx = (y * 12 + (m - 1)) * 2 + (h - 1) + d;
+    const half = (idx % 2) + 1; idx = Math.floor(idx / 2);
+    return `${Math.floor(idx / 12)}-${pad((idx % 12) + 1)}-${half}`;
+  };
+  return (
+    <section className="space-y-3 rounded-2xl border border-line bg-white p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="font-display text-xl text-ink">Payable per piece</h2>
+          <p className="text-sm text-stone">{label} · condition reports, the lower of Connecteam and Manheim’s count.</p>
+        </div>
+        <div className="flex gap-2">
+          <Link href={`/crm/operating?h=${shift(-1)}`} className="rounded-full border border-line px-3 py-1.5 text-sm text-stone hover:border-ink">‹ Earlier half</Link>
+          <Link href={`/crm/operating?h=${shift(1)}`} className="rounded-full border border-line px-3 py-1.5 text-sm text-stone hover:border-ink">Later half ›</Link>
+        </div>
+      </div>
+      {result.status === 'error' && <Empty>Couldn’t read this half: {result.message}</Empty>}
+      {result.status === 'not_configured' && <BooksNote />}
+      {result.status === 'ok' && result.locations.length === 0 && <Empty>No condition reports recorded or billed in this half.</Empty>}
+      {result.status === 'ok' && result.locations.map((loc) => (
+        <div key={loc.location} className="space-y-2">
+          <p className="text-sm">
+            <span className="font-medium text-ink">{loc.location}</span>
+            <span className="text-stone">
+              {' '}· {loc.settled ? 'settled to Manheim’s count' : 'provisional: Manheim’s count is not in yet, so pay is Connecteam as recorded'}
+              {loc.settled && loc.settleUpUnits > 0 ? ` · ${loc.settleUpUnits.toLocaleString('en-US')} units to settle${loc.settleUpDollars ? ` (${usd2(loc.settleUpDollars)} off the next check)` : ''}` : ''}
+            </span>
+          </p>
+          <Table head={<tr><Th>Person</Th><Th>Connecteam</Th><Th>Manheim</Th><Th>Payable</Th><Th>Settle-up</Th></tr>}>
+            {loc.rows.map((r) => (
+              <tr key={r.name}>
+                <Td>{r.name}{!r.matched && <span className="ml-1 text-xs text-stone">· not in production</span>}</Td>
+                <Td>{r.recorded.toLocaleString('en-US')}</Td>
+                <Td>{r.billed == null ? '—' : r.billed.toLocaleString('en-US')}</Td>
+                <Td>{r.payable.toLocaleString('en-US')}</Td>
+                <Td>{r.settleUp > 0 ? `−${r.settleUp.toLocaleString('en-US')}${r.settleUpDollars != null ? ` (−${usd2(r.settleUpDollars)})` : ''}` : '—'}</Td>
+              </tr>
+            ))}
+          </Table>
+        </div>
+      ))}
+    </section>
   );
 }
