@@ -86,11 +86,11 @@ export async function getForecastAnchor(): Promise<ForecastAnchor> {
 // future periods use the run rate.
 async function periodPayroll(group: PayGroup, index: number, today: string): Promise<{ amount: number; basis: string }> {
   const period = payPeriodByIndex(index, group);
-  const roster = await payRoster(period.start, period.end, group);
+  const roster = await payRoster(period.start, period.end, group, { clock: false });
   const total = round2(roster.reduce((s, r) => s + r.total, 0));
   if (period.end < today) return { amount: total, basis: 'actual' };
   const prev = payPeriodByIndex(index - 1, group);
-  const prevRoster = await payRoster(prev.start, prev.end, group);
+  const prevRoster = await payRoster(prev.start, prev.end, group, { clock: false });
   const runRate = round2(prevRoster.reduce((s, r) => s + r.total, 0));
   const coversToday = period.start <= today && today <= period.end;
   return { amount: coversToday ? Math.max(total, runRate) : runRate, basis: coversToday ? 'accruing' : 'projected' };

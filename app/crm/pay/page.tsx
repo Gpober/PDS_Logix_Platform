@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { getCurrentProfile, payRoster } from '@/lib/crm/data';
+import { clockOnlyPeople, getCurrentProfile, payRoster } from '@/lib/crm/data';
 import { asGroup, payDateLabel, payPeriodByIndex, payPeriodContaining, payPeriodLabel, type PayGroup } from '@/lib/crm/pay';
 import { CrmHeader, Table, Th, Td, Empty } from '@/components/crm/ui';
 import { PayExportButton } from '@/components/crm/PayExportButton';
@@ -30,7 +30,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
   const period = payPeriodByIndex(idx, group);
   const isCurrent = idx === current.index;
 
-  const rows = await payRoster(period.start, period.end, group);
+  const [rows, clockOnly] = await Promise.all([payRoster(period.start, period.end, group), clockOnlyPeople(period.start, period.end)]);
   const active = rows.filter((r) => r.hours > 0 || r.units > 0 || r.total > 0);
   const totals = active.reduce(
     (a, r) => ({ hours: a.hours + r.hours, units: a.units + r.units, hourlyPay: a.hourlyPay + r.hourlyPay, unitPay: a.unitPay + r.unitPay, salaryPay: a.salaryPay + r.salaryPay, total: a.total + r.total }),
@@ -108,9 +108,9 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
                   {[r.hourly_rate != null ? `${usd(r.hourly_rate)}/hr` : null, r.unit_rate != null ? `${usd(r.unit_rate)}/unit` : null, r.salary_per_check != null ? `${usd(r.salary_per_check)}/check` : null].filter(Boolean).join(' · ') || 'no rate set'}
                 </div>
               </Td>
-              <Td>{r.hours}</Td>
+              <Td><Link href={`/crm/pay/${r.staff_id}?g=${group}&p=${idx}`} className="underline decoration-dotted underline-offset-4 hover:text-tulip">{r.hours}</Link></Td>
               <Td>{usd(r.hourlyPay)}</Td>
-              <Td>{r.units.toLocaleString('en-US')}</Td>
+              <Td><Link href={`/crm/pay/${r.staff_id}?g=${group}&p=${idx}`} className="underline decoration-dotted underline-offset-4 hover:text-tulip">{r.units.toLocaleString('en-US')}</Link></Td>
               <Td>{usd(r.unitPay)}</Td>
               {anySalary && <Td>{r.salaryPay ? usd(r.salaryPay) : '—'}</Td>}
               <Td><span className="font-medium tabular-nums text-ink">{usd(r.total)}</span></Td>
@@ -128,8 +128,17 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
         </Table>
       )}
 
+      {clockOnly.length > 0 && (
+        <div className="mt-4 rounded-2xl border border-[#FBBF24]/50 bg-[#FBBF24]/10 p-4 text-center text-sm text-ink">
+          <p className="font-medium">On the time clock, but not on the Team page</p>
+          <p className="mt-1 text-stone">
+            {clockOnly.map((c) => `${c.name} (${c.hours} hrs)`).join(', ')}. Add them on the Team page with a rate and a pay group so their pay shows here.
+          </p>
+        </div>
+      )}
+
       <p className="mt-4 text-center text-xs text-stone">
-        Hourly base (from the time clock) plus per-unit piece rate (from the production log), for pay Group {group}. Set each worker’s rates and group on their Staff page. Export the CSV to run it through Gusto.
+        Hours come from the Connecteam time clock and units from the production log, for pay Group {group}. Tap a person, or their hours or units, to see each day. Rates and groups are set on the Team page.
       </p>
     </div>
   );
