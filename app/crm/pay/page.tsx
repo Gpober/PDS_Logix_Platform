@@ -183,12 +183,52 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
       </div>
 
       {active.length > 0 && (
-        <p className="mb-3 text-center text-sm text-stone">Tap <span className="text-tulip">See each day</span> under a name for that person’s hours and units, day by day.</p>
+        <p className="mb-3 text-center text-sm text-stone">Tap a person to see their hours and units, day by day.</p>
       )}
 
       {active.length === 0 ? (
         <Empty>No hours or units logged for this pay date yet.</Empty>
       ) : (
+        <>
+          {/* Phones: one card per person. The whole card is a plain link, so a tap
+              anywhere on it opens that person's days. Plain links cannot be held up
+              by anything else the page is doing. */}
+          <ul className="space-y-3 sm:hidden">
+            {active.map((r) => (
+              <li key={r.staff_id}>
+                <a href={detailHref(r)} className="block rounded-2xl border border-line bg-white p-4 active:border-tulip">
+                  <span className="flex items-start justify-between gap-3">
+                    <span className="min-w-0">
+                      <span className="block text-base font-medium text-ink">{r.name}</span>
+                      <span className="block text-xs text-stone">
+                        Group {r.payroll_group ?? 'A'} · {[r.hourly_rate != null ? `${usd(r.hourly_rate)}/hr` : null, r.unit_rate != null ? `${usd(r.unit_rate)}/unit` : null, r.salary_per_check != null ? `${usd(r.salary_per_check)}/check` : null].filter(Boolean).join(' · ') || 'no rate set'}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-right">
+                      <span className="block font-display text-lg tabular-nums text-ink">{usd(r.total)}</span>
+                      {openFor(r.payroll_group ?? 'A') && <span className="block text-[11px] text-stone">so far</span>}
+                    </span>
+                  </span>
+                  <span className="mt-3 block space-y-1 border-t border-line pt-3 text-sm">
+                    {r.hours > 0 && <span className="flex justify-between gap-3"><span className="text-stone">{r.hours} hours</span><span className="tabular-nums text-ink">{r.hourly_rate != null ? usd(r.hourlyPay) : 'not paid hourly'}</span></span>}
+                    {r.units > 0 && <span className="flex justify-between gap-3"><span className="text-stone">{r.units.toLocaleString('en-US')} units</span><span className="tabular-nums text-ink">{r.unit_rate != null ? usd(r.unitPay) : 'not paid per unit'}</span></span>}
+                    {(r.salaryFull ?? 0) > 0 && <span className="flex justify-between gap-3"><span className="text-stone">Fixed pay{openFor(r.payroll_group ?? 'A') && r.salaryPay !== r.salaryFull ? ` (of ${usd(r.salaryFull ?? 0)})` : ''}</span><span className="tabular-nums text-ink">{usd(r.salaryPay)}</span></span>}
+                    {r.adjust !== 0 && <span className="flex justify-between gap-3"><span className="text-stone">{r.adjustNote.charAt(0).toUpperCase() + r.adjustNote.slice(1)}</span><span className="tabular-nums text-ink">{usd(r.adjust)}</span></span>}
+                  </span>
+                  <span className="mt-3 block rounded-full bg-tulip px-4 py-2.5 text-center text-sm font-semibold text-[#08131A]">See each day ›</span>
+                </a>
+              </li>
+            ))}
+            <li className="rounded-2xl border border-line bg-blush/20 p-4">
+              <span className="flex items-center justify-between gap-3">
+                <span className="font-medium text-ink">Total, Groups A + B</span>
+                <span className="font-display text-lg tabular-nums text-ink">{usd(totals.total)}</span>
+              </span>
+              <span className="mt-1 block text-xs text-stone">{Math.round(totals.hours * 10) / 10} hours · {totals.units.toLocaleString('en-US')} units · {active.length} people</span>
+            </li>
+          </ul>
+
+          <div className="hidden sm:block">
         <Table
           head={
             <tr>
@@ -207,18 +247,16 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
           {active.map((r) => (
             <tr key={r.staff_id} className="hover:bg-blush/30">
               <Td>
-                <Link href={detailHref(r)} className="font-medium text-tulip hover:underline">{r.name}</Link>
+                <a href={detailHref(r)} className="font-medium text-tulip hover:underline">{r.name}</a>
                 <div className="text-xs text-stone">
                   {[r.hourly_rate != null ? `${usd(r.hourly_rate)}/hr` : null, r.unit_rate != null ? `${usd(r.unit_rate)}/unit` : null, r.salary_per_check != null ? `${usd(r.salary_per_check)}/check` : null].filter(Boolean).join(' · ') || 'no rate set'}
                 </div>
-                <Link href={detailHref(r)} className="mt-2 inline-block rounded-full border border-tulip/60 px-3 py-1.5 text-xs font-medium text-tulip transition-colors hover:bg-tulip/10">
-                  See each day ›
-                </Link>
+                <a href={detailHref(r)} className="mt-2 inline-block rounded-full border border-tulip/60 px-3 py-1.5 text-xs font-medium text-tulip transition-colors hover:bg-tulip/10">See each day ›</a>
               </Td>
               <Td>{r.payroll_group ?? 'A'}</Td>
-              <Td><Link href={detailHref(r)} className="underline decoration-dotted underline-offset-4 hover:text-tulip">{r.hours}</Link></Td>
+              <Td><a href={detailHref(r)} className="underline decoration-dotted underline-offset-4 hover:text-tulip">{r.hours}</a></Td>
               <Td>{usd(r.hourlyPay)}</Td>
-              <Td><Link href={detailHref(r)} className="underline decoration-dotted underline-offset-4 hover:text-tulip">{r.units.toLocaleString('en-US')}</Link></Td>
+              <Td><a href={detailHref(r)} className="underline decoration-dotted underline-offset-4 hover:text-tulip">{r.units.toLocaleString('en-US')}</a></Td>
               <Td>{usd(r.unitPay)}</Td>
               {anySalary && <Td>{r.salaryPay || r.salaryFull ? <>{usd(r.salaryPay)}{openFor(r.payroll_group ?? 'A') && r.salaryFull ? <span className="block text-xs text-stone">of {usd(r.salaryFull)}</span> : null}</> : '—'}</Td>}
               {anyAdjust && <Td>{r.adjust ? <>{usd(r.adjust)}<span className="block text-xs text-stone">{r.adjustNote}</span></> : '—'}</Td>}
@@ -237,6 +275,8 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
             <Td><span className="tabular-nums text-ink">{usd(totals.total)}</span></Td>
           </tr>
         </Table>
+          </div>
+        </>
       )}
 
       {clockOnly.length > 0 && (
