@@ -48,11 +48,11 @@ export async function getTracker(range: { from: string; to: string }): Promise<T
   let ratesNote: string | null = null;
   if (!serviceConfigured()) ratesNote = 'Rates and pay are not available: the database key is not set.';
   else {
-    const { data, error } = await createServiceSupabase().from('staff').select('name, unit_rate, hourly_rate').eq('is_active', true);
+    const { data, error } = await createServiceSupabase().from('staff').select('name, unit_rate, hourly_rate, title').eq('is_active', true);
     if (error) ratesNote = `Rates and pay could not be read: ${error.message}`;
-    else rates = ((data ?? []) as { name: string | null; unit_rate: number | null; hourly_rate: number | null }[])
+    else rates = ((data ?? []) as { name: string | null; unit_rate: number | null; hourly_rate: number | null; title: string | null }[])
       .filter((s) => s.name)
-      .map((s) => ({ name: s.name as string, unit: s.unit_rate != null ? Number(s.unit_rate) : null, hourly: s.hourly_rate != null ? Number(s.hourly_rate) : null }));
+      .map((s) => ({ name: s.name as string, unit: s.unit_rate != null ? Number(s.unit_rate) : null, hourly: s.hourly_rate != null ? Number(s.hourly_rate) : null, title: s.title }));
   }
   const degraded = prod.find((p) => p.degraded);
   return {

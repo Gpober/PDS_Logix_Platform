@@ -95,3 +95,17 @@ test('departments: people grouped by what they did, with subtotals that add up t
   assert.equal(photo.pay + cr.pay, dallas.pay);
   assert.equal(dallas.perHour, 1.75);
 });
+
+test('department with no entries yet comes from the job title', () => {
+  const rates = [
+    { name: 'Canon Quimby', unit: null, hourly: 17, title: 'Vehicle Inspector' },
+    { name: 'Jean Petit', unit: null, hourly: null, title: 'Detailer' },
+    { name: 'New Hire', unit: null, hourly: 15, title: 'Photos/Vehicle Inspector' },
+  ];
+  const clock = rates.map((r) => ({ name: r.name, hours: 8 }));
+  const [loc] = buildTracker([], clock, rates);
+  const dept = (n: string) => loc.people.find((p) => p.name === n)!.department;
+  assert.equal(dept('Canon Quimby'), 'Condition Reports');
+  assert.equal(dept('Jean Petit'), 'Detailing');
+  assert.equal(dept('New Hire'), 'Photography');
+});
