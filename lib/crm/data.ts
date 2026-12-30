@@ -1,3 +1,4 @@
+import { FIRST_PAYROLL_OF_MONTH_ONLY, fixedPayThisCheck, payPeriodContaining } from './pay';
 import { matchStaffToClock, readTimeClocks, type Punch } from '@/lib/connecteam/timeclock';
 import { createServerSupabase } from '@/lib/supabase/server';
 import {
@@ -1024,8 +1025,10 @@ export async function payRoster(from: string, to: string, group?: 'A' | 'B', opt
     const hours = fromClock ?? r.hours;
     const hourlyPay = round2(hours * (r.hourly_rate ?? 0));
     const unitPay = round2(r.units * (r.unit_rate ?? 0));
-    const salaryFull = r.salary_per_check ?? 0;
-    const salaryPay = round2(salaryFull * share);
+    // A monthly line (the I AM CFO fee) pays on the month's first pay date only, in full.
+    const monthly = FIRST_PAYROLL_OF_MONTH_ONLY.includes(r.name);
+    const salaryFull = fixedPayThisCheck(r.name, r.salary_per_check, payPeriodContaining(from, r.payroll_group ?? group ?? 'A'));
+    const salaryPay = monthly ? salaryFull : round2(salaryFull * share);
     return { ...r, hours, hoursSource: fromClock != null ? 'connecteam' : 'site', hourlyPay, unitPay, salaryPay, salaryFull, total: round2(hourlyPay + unitPay + salaryPay) };
   });
 }
@@ -1111,8 +1114,9 @@ export async function payDays(staff: Staff, from: string, to: string): Promise<P
   const hourlyPay = round2(hours * hourlyRate);
   const unitPay = round2(units * unitRate);
   const accrual = accruedShare(from, to);
-  const salaryFull = staff.salary_per_check ?? 0;
-  const salaryPay = round2(salaryFull * accrual.share);
+  const monthly = FIRST_PAYROLL_OF_MONTH_ONLY.includes(staff.name);
+  const salaryFull = fixedPayThisCheck(staff.name, staff.salary_per_check, payPeriodContaining(from, staff.payroll_group ?? 'A'));
+  const salaryPay = monthly ? salaryFull : round2(salaryFull * accrual.share);
   return { days, hours, units, hourlyPay, unitPay, salaryPay, salaryFull, periodDay: accrual.day, periodDays: accrual.days, total: round2(hourlyPay + unitPay + salaryPay), clockOk: clock.ok, clockMessage: clock.message, clockMatched: Boolean(userId) };
 }
 

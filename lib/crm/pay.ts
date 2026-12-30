@@ -143,3 +143,20 @@ export function payDateLabel(period: PayPeriod): string {
 }
 
 export const asGroup = (v: unknown): PayGroup => (v === 'B' ? 'B' : 'A');
+
+
+// Fixed pay that is paid once a month, on the month's first pay date, instead of
+// on every check. Named as the person appears on the Team page.
+export const FIRST_PAYROLL_OF_MONTH_ONLY: readonly string[] = ['Greg Pober']; // the I AM CFO fee
+
+/** True when this period's pay date is the first pay date of its calendar month. */
+export function isFirstPayDateOfMonth(period: PayPeriod): boolean {
+  return shiftPayPeriod(period, -1).payDate.slice(0, 7) !== period.payDate.slice(0, 7);
+}
+
+/** The fixed amount a person gets on this period's check: zero when theirs is monthly and this is not the month's first pay date. */
+export function fixedPayThisCheck(name: string | null, perCheck: number | null, period: PayPeriod): number {
+  const amount = perCheck ?? 0;
+  if (!amount || !name || !FIRST_PAYROLL_OF_MONTH_ONLY.includes(name)) return amount;
+  return isFirstPayDateOfMonth(period) ? amount : 0;
+}
