@@ -57,13 +57,18 @@ export default async function PayDetailPage({ params, searchParams }: {
       {/* Pay summary */}
       <div className="mb-6 rounded-2xl border border-line bg-white p-5">
         <div className="flex items-baseline justify-between">
-          <span className="text-xs uppercase tracking-wider text-stone">Period pay</span>
+          <span className="text-xs uppercase tracking-wider text-stone">{pay.periodDay < pay.periodDays ? 'Earned so far' : 'Period pay'}</span>
           <span className="font-display text-3xl tabular-nums text-ink">{usd(pay.total)}</span>
         </div>
         <div className="mt-3 space-y-1.5 border-t border-line pt-3 text-sm">
           <Row label={`${hrs(pay.hours)}${hourly ? ` × ${usd(staff.hourly_rate ?? 0)}` : ' · not paid by the hour'}`} value={hourly ? usd(pay.hourlyPay) : '—'} />
           <Row label={`${pay.units.toLocaleString('en-US')} units${piece ? ` × ${usd(staff.unit_rate ?? 0)}` : ' · not paid by the unit'}`} value={piece ? usd(pay.unitPay) : '—'} />
-          {pay.salaryPay > 0 && <Row label="Salary (per check)" value={usd(pay.salaryPay)} />}
+          {pay.salaryFull > 0 && (
+            <Row
+              label={pay.periodDay < pay.periodDays ? `Fixed pay, day ${pay.periodDay} of ${pay.periodDays} · ${usd(pay.salaryFull)} for the full check` : 'Fixed pay for the check'}
+              value={usd(pay.salaryPay)}
+            />
+          )}
         </div>
       </div>
 

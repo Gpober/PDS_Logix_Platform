@@ -973,13 +973,28 @@ export interface PayRosterRow {
   units: number;
   hourlyPay: number;
   unitPay: number;
-  salaryPay: number;
+  salaryPay: number;      // fixed pay accrued so far this period
+  salaryFull?: number;    // the full fixed amount for the check
   total: number;
 }
 
 // Every active worker's hours, units, and pay for [from, to] — the owner report.
 // Optionally scope to one pay group (A/B), since each group's period differs.
-export async function payRoster(from: string, to: string, group?: 'A' | 'B', opts?: { clock?: boolean }): Promise<PayRosterRow[]> {
+/**
+ * Fixed pay per check accrues evenly across the period: on day 6 of 14 a $2,000
+ * check has accrued 6/14 of it. A finished period shows the full amount; a period
+ * that has not started shows none. Days are counted in Dallas time.
+ */
+export function accruedShare(from: string, to: string, now = new Date()): { share: number; day: number; days: number } {
+  const DAY = 86_400_000;
+  const at = (d: string) => Date.parse(`${d}T00:00:00Z`);
+  const today = now.toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
+  const days = Math.round((at(to) - at(from)) / DAY) + 1;
+  const day = Math.max(0, Math.min(days, Math.round((at(today) - at(from)) / DAY) + 1));
+  return { share: days > 0 ? day / days : 1, day, days };
+}
+
+export async function payRoster(from: string, to: string, group?: 'A' | 'B', opts?: { clock?: boolean; accrue?: boolean }): Promise<PayRosterRow[]> {
   const supabase = await createServerSupabase();
   const { data } = await supabase.rpc('get_pay_roster', { p_from: from, p_to: to });
   let rows = (data ?? []) as Array<Omit<PayRosterRow, 'hourlyPay' | 'unitPay' | 'salaryPay' | 'total' | 'hoursSource'>>;
@@ -1000,13 +1015,18 @@ export async function payRoster(from: string, to: string, group?: 'A' | 'B', opt
     }
   }
 
+  // Hours and units build up on their own as the period goes; fixed pay is
+  // accrued by the day so the running total is honest mid-period.
+  const share = opts?.accrue === false ? 1 : accruedShare(from, to).share;
+
   return rows.map((r) => {
     const fromClock = clockHours.get(r.staff_id);
     const hours = fromClock ?? r.hours;
     const hourlyPay = round2(hours * (r.hourly_rate ?? 0));
     const unitPay = round2(r.units * (r.unit_rate ?? 0));
-    const salaryPay = r.salary_per_check ?? 0;
-    return { ...r, hours, hoursSource: fromClock != null ? 'connecteam' : 'site', hourlyPay, unitPay, salaryPay, total: round2(hourlyPay + unitPay + salaryPay) };
+    const salaryFull = r.salary_per_check ?? 0;
+    const salaryPay = round2(salaryFull * share);
+    return { ...r, hours, hoursSource: fromClock != null ? 'connecteam' : 'site', hourlyPay, unitPay, salaryPay, salaryFull, total: round2(hourlyPay + unitPay + salaryPay) };
   });
 }
 
@@ -1043,7 +1063,10 @@ export interface PayDays {
   units: number;
   hourlyPay: number;
   unitPay: number;
-  salaryPay: number;
+  salaryPay: number;       // fixed pay accrued so far
+  salaryFull: number;      // full fixed amount for the check
+  periodDay: number;       // which day of the period today is (capped at its length)
+  periodDays: number;
   total: number;
   clockOk: boolean;        // false when Connecteam did not answer
   clockMessage?: string;
@@ -1087,8 +1110,10 @@ export async function payDays(staff: Staff, from: string, to: string): Promise<P
   // two pages always agree to the cent.
   const hourlyPay = round2(hours * hourlyRate);
   const unitPay = round2(units * unitRate);
-  const salaryPay = staff.salary_per_check ?? 0;
-  return { days, hours, units, hourlyPay, unitPay, salaryPay, total: round2(hourlyPay + unitPay + salaryPay), clockOk: clock.ok, clockMessage: clock.message, clockMatched: Boolean(userId) };
+  const accrual = accruedShare(from, to);
+  const salaryFull = staff.salary_per_check ?? 0;
+  const salaryPay = round2(salaryFull * accrual.share);
+  return { days, hours, units, hourlyPay, unitPay, salaryPay, salaryFull, periodDay: accrual.day, periodDays: accrual.days, total: round2(hourlyPay + unitPay + salaryPay), clockOk: clock.ok, clockMessage: clock.message, clockMatched: Boolean(userId) };
 }
 
 export async function recentLocations(limit = 8): Promise<string[]> {
