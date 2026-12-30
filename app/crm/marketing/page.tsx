@@ -44,12 +44,15 @@ export default async function MarketingOverview({ searchParams }: { searchParams
           ...p,
           account: m.accounts.find((a) => a.platform === p.id) ?? null,
           stats: m.results.platforms.find((x) => x.platform === p.id) ?? null,
-        })).sort((a, b) => Number(Boolean(b.account)) - Number(Boolean(a.account)) || (b.stats?.engagements ?? 0) - (a.stats?.engagements ?? 0));
+        }))
+          // Only the networks that are his: connected, or with posts in this period.
+          .filter((c) => c.account || (c.stats?.posts ?? 0) > 0)
+          .sort((a, b) => (b.stats?.engagements ?? 0) - (a.stats?.engagements ?? 0));
         return (
           <>
             {chips}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-              <Kpi label="Accounts connected" value={`${connected.size} of ${PLATFORMS.length}`} href="/crm/social" />
+              <Kpi label="Accounts connected" value={nf(connected.size)} href="/crm/social" />
               <Kpi label="Posts" value={nf(t.posts)} sub={`last ${days} days`} />
               <Kpi label="Reach" value={nf(t.reach)} />
               <Kpi label="Views" value={nf(t.views)} />
@@ -58,7 +61,12 @@ export default async function MarketingOverview({ searchParams }: { searchParams
             </div>
 
             <div>
-              <p className="mb-3 text-xs uppercase tracking-wider text-stone">Each network, last {days} days</p>
+              <p className="mb-3 text-xs uppercase tracking-wider text-stone">Your networks, last {days} days</p>
+              {cards.length === 0 && (
+                <p className="rounded-2xl border border-line bg-white p-5 text-sm text-stone">
+                  No network is connected yet. <a href="/crm/social" className="font-medium text-tulip hover:underline">Connect one</a> and it will show here.
+                </p>
+              )}
               <ul className="grid gap-3 sm:grid-cols-2">
                 {cards.map((c) => (
                   <li key={c.id}>
@@ -92,6 +100,11 @@ export default async function MarketingOverview({ searchParams }: { searchParams
                   </li>
                 ))}
               </ul>
+              {cards.length > 0 && (
+                <p className="mt-3 text-sm text-stone">
+                  Only connected networks are shown. <a href="/crm/social" className="font-medium text-tulip hover:underline">Connect another</a>
+                </p>
+              )}
             </div>
 
             <div className="rounded-2xl border border-line bg-white p-5">
