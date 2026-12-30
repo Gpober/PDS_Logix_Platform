@@ -839,6 +839,13 @@ interface OffsetRow {
   report_category: string | null;
   cash_effect: number | null;
   name?: string | null;
+  memo?: string | null;
+  entry_number?: string | null;
+}
+
+const CUTOVER_ADJUSTMENT = /true-?up|zero[ -]?out|reverses 0\d[ab]|cutover/i;
+function isCutoverAdjustment(r: { entry_number?: string | null; memo?: string | null }): boolean {
+  return CUTOVER_ADJUSTMENT.test(`${r.entry_number ?? ''} ${r.memo ?? ''}`);
 }
 
 export type CashFlowSection = 'operating' | 'investing' | 'financing' | 'transfer';
@@ -929,6 +936,8 @@ export async function getCashFlowStatement(range?: { from?: string; to?: string 
     const opInflow = new Map<string, CashFlowLine>();
     const opOutflow = new Map<string, CashFlowLine>();
     for (const r of rows) {
+      // Cutover true-ups, reversals and zero-outs fix balances; they are not money moving through the bank.
+      if (isCutoverAdjustment(r)) continue;
       const amt = num(r.cash_effect);
       const account = (r.account && r.account.trim()) || r.account_type || 'Other';
       const section = classifySection(r.account_type, r.report_category, account);
