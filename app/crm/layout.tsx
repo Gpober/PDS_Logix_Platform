@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { getCurrentProfile } from '@/lib/crm/data';
 import { signOut } from '@/lib/crm/actions';
 import { CrmSidebar } from '@/components/crm/CrmSidebar';
+import { NavProgress } from '@/components/crm/CrmNav';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,6 +39,7 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="min-h-screen bg-ivory md:flex">
+      <NavProgress />
       <CrmSidebar menuExtras={menuExtras} />
 
       <div className="min-w-0 flex-1">

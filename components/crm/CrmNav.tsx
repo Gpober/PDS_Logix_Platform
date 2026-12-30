@@ -4,6 +4,23 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
+// The tab you just pressed, until the page it opens has arrived. Gives the click
+// an instant response (highlight + top progress bar) while the server works.
+let pendingListener: ((href: string | null) => void) | null = null;
+export function NavProgress() {
+  const pathname = usePathname();
+  const [pending, setPending] = useState<string | null>(null);
+  useEffect(() => { pendingListener = setPending; return () => { pendingListener = null; }; }, []);
+  useEffect(() => { setPending(null); }, [pathname]);
+  if (!pending) return null;
+  return (
+    <div className="pointer-events-none fixed inset-x-0 top-0 z-[60] h-1 overflow-hidden bg-tulip/20" role="progressbar" aria-label="Loading">
+      <div className="h-full w-1/3 animate-[navbar_1s_ease-in-out_infinite] bg-tulip" />
+      <style>{'@keyframes navbar{0%{margin-left:-33%}100%{margin-left:100%}}'}</style>
+    </div>
+  );
+}
+
 // Quick-access links, always visible.
 const standalone = [
   { href: '/crm', label: 'Home' },
@@ -46,7 +63,10 @@ const groups = [
 
 export function CrmNav({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
-  const isActive = (href: string) => (href === '/crm' ? pathname === '/crm' : pathname.startsWith(href));
+  const [pendingHref, setPendingHref] = useState<string | null>(null);
+  useEffect(() => { setPendingHref(null); }, [pathname]);
+  const current = pendingHref ?? pathname;
+  const isActive = (href: string) => (href === '/crm' ? current === '/crm' : current.startsWith(href));
   const activeGroup = groups.find((g) => g.items.some((it) => isActive(it.href)))?.key;
 
   const [open, setOpen] = useState<Set<string>>(() => new Set(activeGroup ? [activeGroup] : []));
@@ -66,7 +86,7 @@ export function CrmNav({ onNavigate }: { onNavigate?: () => void }) {
     <Link
       key={href}
       href={href}
-      onClick={onNavigate}
+      onClick={() => { if (href !== pathname) { setPendingHref(href); pendingListener?.(href); } onNavigate?.(); }}
       className={
         'w-full rounded-full px-4 py-2 text-sm transition-colors ' +
         (isActive(href) ? 'bg-tulip text-ivory' : 'text-stone hover:bg-blush/60')
