@@ -3,13 +3,15 @@ import { accruedShare, clockOnlyPeople, getCurrentProfile, payRoster } from '@/l
 import { asGroup, payDateLabel, payPeriodByIndex, payPeriodContaining, payPeriodLabel, type PayGroup } from '@/lib/crm/pay';
 import { CrmHeader, Table, Th, Td, Empty } from '@/components/crm/ui';
 import { PayExportButton } from '@/components/crm/PayExportButton';
+import { adjustFor, getRunAdjust, rentShare, CR_BONUS_RATE, PENSACOLA_CREW, PENSACOLA_RENT } from '@/lib/crm/payAdjust';
+import { setBonillaCrs, setRentDeducted } from '@/lib/crm/payAdjustActions';
 
 export const dynamic = 'force-dynamic';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const usd = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n);
 
-export default async function PayPage({ searchParams }: { searchParams: Promise<{ run?: string; p?: string; g?: string }> }) {
+export default async function PayPage({ searchParams }: { searchParams: Promise<{ run?: string; p?: string; g?: string; saved?: string }> }) {
   const profile = await getCurrentProfile();
   const isOwner = profile?.role === 'owner' || profile?.role === 'admin';
   if (!isOwner) {
@@ -36,20 +38,29 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
   const sameDate = periodA.payDate === periodB.payDate;
   const periodOf = (g: PayGroup) => (g === 'B' ? periodB : periodA);
 
-  const [rowsA, rowsB, onlyA, onlyB] = await Promise.all([
+  const [rowsA, rowsB, onlyA, onlyB, adj] = await Promise.all([
     payRoster(periodA.start, periodA.end, 'A'),
     payRoster(periodB.start, periodB.end, 'B'),
     clockOnlyPeople(periodA.start, periodA.end),
     clockOnlyPeople(periodB.start, periodB.end),
+    getRunAdjust(periodA.payDate),
   ]);
   const clockOnly = [...onlyA, ...onlyB.filter((b) => !onlyA.some((a) => a.name === b.name))];
+  // Rent and Bonilla's condition reports are choices saved for this pay date.
   const active = [...rowsA, ...rowsB]
-    .filter((r) => r.hours > 0 || r.units > 0 || r.total > 0 || (r.salaryFull ?? 0) > 0)
+    .map((r) => {
+      const a = adjustFor(r.name, adj);
+      return a ? { ...r, adjust: a.amount, adjustNote: a.note, total: Math.round((r.total + a.amount) * 100) / 100 } : { ...r, adjust: 0, adjustNote: '' };
+    })
+    .filter((r) => r.hours > 0 || r.units > 0 || r.total !== 0 || (r.salaryFull ?? 0) > 0)
     .sort((x, y) => y.total - x.total || x.name.localeCompare(y.name));
   const totals = active.reduce(
-    (a, r) => ({ hours: a.hours + r.hours, units: a.units + r.units, hourlyPay: a.hourlyPay + r.hourlyPay, unitPay: a.unitPay + r.unitPay, salaryPay: a.salaryPay + r.salaryPay, total: a.total + r.total }),
-    { hours: 0, units: 0, hourlyPay: 0, unitPay: 0, salaryPay: 0, total: 0 },
+    (a, r) => ({ hours: a.hours + r.hours, units: a.units + r.units, hourlyPay: a.hourlyPay + r.hourlyPay, unitPay: a.unitPay + r.unitPay, salaryPay: a.salaryPay + r.salaryPay, adjust: a.adjust + r.adjust, total: a.total + r.total }),
+    { hours: 0, units: 0, hourlyPay: 0, unitPay: 0, salaryPay: 0, adjust: 0, total: 0 },
   );
+  const anyAdjust = active.some((r) => r.adjust !== 0);
+  const saved = sp.saved;
+  const crewOnRun = active.filter((r) => PENSACOLA_CREW.includes(r.name)).length;
   const anySalary = active.some((r) => r.salaryPay > 0 || (r.salaryFull ?? 0) > 0);
   const accrualA = accruedShare(periodA.start, periodA.end);
   const accrualB = accruedShare(periodB.start, periodB.end);
@@ -95,6 +106,64 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
         ))}
       </div>
 
+      {/* Choices for this pay date */}
+      <section id="this-pay-date" className="mb-5 rounded-2xl border border-line bg-white p-4 sm:p-5">
+        <h2 className="text-center font-display text-lg">For this pay date</h2>
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="rounded-xl border border-line p-4 text-center">
+            <p className="font-medium text-ink">Pensacola rent</p>
+            <p className="mt-1 text-sm text-stone">
+              {adj.rent
+                ? `Deducted: ${usd(rentShare())} off each of the ${PENSACOLA_CREW.length} Pensacola checks (${usd(PENSACOLA_RENT)} in all).`
+                : `Not deducted on this pay date. Deducting takes ${usd(rentShare())} off each of the ${PENSACOLA_CREW.length} Pensacola checks.`}
+            </p>
+            <form action={setRentDeducted} className="mt-3">
+              <input type="hidden" name="payDate" value={periodA.payDate} />
+              <input type="hidden" name="run" value={run} />
+              <input type="hidden" name="on" value={adj.rent ? '0' : '1'} />
+              <button
+                type="submit"
+                className={'w-full rounded-full px-5 py-3 text-sm font-semibold transition-colors sm:w-auto ' + (adj.rent ? 'border border-line text-ink hover:border-tulip' : 'bg-tulip text-[#08131A] hover:bg-tulip-dark')}
+              >
+                {adj.rent ? 'Put the rent back' : 'Deduct rent'}
+              </button>
+            </form>
+            {adj.rent && crewOnRun < PENSACOLA_CREW.length && <p className="mt-2 text-xs text-[#FBBF24]">Only {crewOnRun} of the {PENSACOLA_CREW.length} Pensacola crew are on this pay date.</p>}
+          </div>
+
+          <div className="rounded-xl border border-line p-4 text-center">
+            <p className="font-medium text-ink">Bonilla’s condition reports</p>
+            <p className="mt-1 text-sm text-stone">
+              {adj.bonillaCrs > 0
+                ? `${adj.bonillaCrs} × ${usd(CR_BONUS_RATE)} = ${usd(adj.bonillaCrs * CR_BONUS_RATE)}, added to his check.`
+                : `Enter how many he is paid for on this date. Each one adds ${usd(CR_BONUS_RATE)}.`}
+            </p>
+            <form action={setBonillaCrs} className="mt-3 flex items-center justify-center gap-2">
+              <input type="hidden" name="payDate" value={periodA.payDate} />
+              <input type="hidden" name="run" value={run} />
+              <label htmlFor="bonilla-crs" className="sr-only">Number of condition reports</label>
+              <input
+                id="bonilla-crs"
+                name="crs"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={5000}
+                step={1}
+                defaultValue={adj.bonillaCrs || ''}
+                placeholder="0"
+                className="w-24 rounded-full border border-line bg-transparent px-4 py-3 text-center text-sm tabular-nums text-ink placeholder:text-stone focus:border-tulip focus:outline-none"
+              />
+              <button type="submit" className="rounded-full bg-tulip px-5 py-3 text-sm font-semibold text-[#08131A] transition-colors hover:bg-tulip-dark">Save</button>
+            </form>
+          </div>
+        </div>
+        {saved === 'rent-on' && <p role="status" className="mt-3 text-center text-sm text-[#34D399]">Rent deducted.</p>}
+        {saved === 'rent-off' && <p role="status" className="mt-3 text-center text-sm text-[#34D399]">Rent put back.</p>}
+        {saved === 'crs' && <p role="status" className="mt-3 text-center text-sm text-[#34D399]">Condition reports saved.</p>}
+        {saved === 'crs-bad' && <p role="alert" className="mt-3 text-center text-sm text-[#F87171]">Enter a whole number of condition reports, 0 or more.</p>}
+      </section>
+
       {/* Headline totals */}
       <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Kpi label={open ? 'Earned so far' : 'Total pay'} value={usd(totals.total)} />
@@ -126,6 +195,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
               <Th>Units</Th>
               <Th>Unit $</Th>
               {anySalary && <Th>Fixed $</Th>}
+              {anyAdjust && <Th>Adjust $</Th>}
               <Th>Total</Th>
             </tr>
           }
@@ -144,6 +214,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
               <Td><Link href={detailHref(r)} className="underline decoration-dotted underline-offset-4 hover:text-tulip">{r.units.toLocaleString('en-US')}</Link></Td>
               <Td>{usd(r.unitPay)}</Td>
               {anySalary && <Td>{r.salaryPay || r.salaryFull ? <>{usd(r.salaryPay)}{openFor(r.payroll_group ?? 'A') && r.salaryFull ? <span className="block text-xs text-stone">of {usd(r.salaryFull)}</span> : null}</> : '—'}</Td>}
+              {anyAdjust && <Td>{r.adjust ? <>{usd(r.adjust)}<span className="block text-xs text-stone">{r.adjustNote}</span></> : '—'}</Td>}
               <Td><span className="font-medium tabular-nums text-ink">{usd(r.total)}</span></Td>
             </tr>
           ))}
@@ -155,6 +226,7 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
             <Td>{totals.units.toLocaleString('en-US')}</Td>
             <Td>{usd(totals.unitPay)}</Td>
             {anySalary && <Td>{usd(totals.salaryPay)}</Td>}
+            {anyAdjust && <Td>{usd(totals.adjust)}</Td>}
             <Td><span className="tabular-nums text-ink">{usd(totals.total)}</span></Td>
           </tr>
         </Table>

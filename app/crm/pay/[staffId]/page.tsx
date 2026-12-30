@@ -4,6 +4,7 @@ import { getCurrentProfile, getStaff, payDays } from '@/lib/crm/data';
 import { asGroup, payDateLabel, payPeriodByIndex, payPeriodContaining, payPeriodLabel } from '@/lib/crm/pay';
 import { SERVICE_LABELS } from '@/lib/crm/types';
 import { CrmHeader, Empty } from '@/components/crm/ui';
+import { adjustFor, getRunAdjust } from '@/lib/crm/payAdjust';
 
 export const dynamic = 'force-dynamic';
 
@@ -35,7 +36,9 @@ export default async function PayDetailPage({ params, searchParams }: {
   const idx = sp.p != null && /^-?\d+$/.test(sp.p) ? Number(sp.p) : current.index;
   const period = payPeriodByIndex(idx, group);
 
-  const pay = await payDays(staff, period.start, period.end);
+  const [pay, runAdj] = await Promise.all([payDays(staff, period.start, period.end), getRunAdjust(period.payDate)]);
+  const adjust = adjustFor(staff.name, runAdj);
+  const grand = Math.round((pay.total + (adjust?.amount ?? 0)) * 100) / 100;
   const hourly = staff.hourly_rate != null;
   const piece = staff.unit_rate != null;
   const longDay = (h: number) => h > 14;
@@ -58,7 +61,7 @@ export default async function PayDetailPage({ params, searchParams }: {
       <div className="mb-6 rounded-2xl border border-line bg-white p-5">
         <div className="flex items-baseline justify-between">
           <span className="text-xs uppercase tracking-wider text-stone">{pay.periodDay < pay.periodDays ? 'Earned so far' : 'Period pay'}</span>
-          <span className="font-display text-3xl tabular-nums text-ink">{usd(pay.total)}</span>
+          <span className="font-display text-3xl tabular-nums text-ink">{usd(grand)}</span>
         </div>
         <div className="mt-3 space-y-1.5 border-t border-line pt-3 text-sm">
           <Row label={`${hrs(pay.hours)}${hourly ? ` × ${usd(staff.hourly_rate ?? 0)}` : ' · not paid by the hour'}`} value={hourly ? usd(pay.hourlyPay) : '—'} />
@@ -69,6 +72,7 @@ export default async function PayDetailPage({ params, searchParams }: {
               value={usd(pay.salaryPay)}
             />
           )}
+          {adjust && <Row label={adjust.note.charAt(0).toUpperCase() + adjust.note.slice(1)} value={usd(adjust.amount)} />}
         </div>
       </div>
 
