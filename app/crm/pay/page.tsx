@@ -182,6 +182,10 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
         />
       </div>
 
+      {active.length > 0 && (
+        <p className="mb-3 text-center text-sm text-stone">Tap <span className="text-tulip">See each day</span> under a name for that person’s hours and units, day by day.</p>
+      )}
+
       {active.length === 0 ? (
         <Empty>No hours or units logged for this pay date yet.</Empty>
       ) : (
@@ -203,10 +207,13 @@ export default async function PayPage({ searchParams }: { searchParams: Promise<
           {active.map((r) => (
             <tr key={r.staff_id} className="hover:bg-blush/30">
               <Td>
-                <Link href={detailHref(r)} className="font-medium text-ink hover:text-tulip hover:underline">{r.name}</Link>
+                <Link href={detailHref(r)} className="font-medium text-tulip hover:underline">{r.name}</Link>
                 <div className="text-xs text-stone">
                   {[r.hourly_rate != null ? `${usd(r.hourly_rate)}/hr` : null, r.unit_rate != null ? `${usd(r.unit_rate)}/unit` : null, r.salary_per_check != null ? `${usd(r.salary_per_check)}/check` : null].filter(Boolean).join(' · ') || 'no rate set'}
                 </div>
+                <Link href={detailHref(r)} className="mt-2 inline-block rounded-full border border-tulip/60 px-3 py-1.5 text-xs font-medium text-tulip transition-colors hover:bg-tulip/10">
+                  See each day ›
+                </Link>
               </Td>
               <Td>{r.payroll_group ?? 'A'}</Td>
               <Td><Link href={detailHref(r)} className="underline decoration-dotted underline-offset-4 hover:text-tulip">{r.hours}</Link></Td>
