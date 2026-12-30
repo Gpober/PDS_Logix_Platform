@@ -47,13 +47,13 @@ export default async function OperatingPage({ searchParams }: { searchParams: Pr
       </p>
 
       <div className="flex items-center justify-center gap-2">
-        <Link href={`/crm/operating/recon?m=${p.prev}`} className="rounded-full border border-line px-3 py-2 text-sm text-stone hover:border-ink">‹ Earlier</Link>
+        <Link href={`/crm/production/recon?m=${p.prev}`} className="rounded-full border border-line px-3 py-2 text-sm text-stone hover:border-ink">‹ Earlier</Link>
         <div className="rounded-2xl border border-line bg-white px-6 py-2 text-center">
           <span className="block text-[11px] uppercase tracking-wider text-stone">Month{p.open ? ' · so far' : ''}</span>
           <span className="block font-display text-lg text-ink">{p.label}</span>
         </div>
         {p.next
-          ? <Link href={`/crm/operating/recon?m=${p.next}`} className="rounded-full border border-line px-3 py-2 text-sm text-stone hover:border-ink">Later ›</Link>
+          ? <Link href={`/crm/production/recon?m=${p.next}`} className="rounded-full border border-line px-3 py-2 text-sm text-stone hover:border-ink">Later ›</Link>
           : <span className="rounded-full border border-line px-3 py-2 text-sm text-stone opacity-30">Later ›</span>}
       </div>
 

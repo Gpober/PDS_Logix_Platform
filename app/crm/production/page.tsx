@@ -1,108 +1,133 @@
-import { getCurrentProfile, getProductionGoals, productionSummary, resolveMonthlyGoal } from '@/lib/crm/data';
-import { setProductionGoal, deleteProductionGoal } from '@/lib/crm/actions';
-import { productionSummaryFromSource } from '@/lib/production/source';
+import Link from 'next/link';
+import { getCurrentProfile } from '@/lib/crm/data';
+import { chicagoDay, getTracker } from '@/lib/production/trackerData';
+import { NO_LOCATION, type TrackerBucket } from '@/lib/production/tracker';
 import { CrmHeader, Empty } from '@/components/crm/ui';
-import { ProductionImport } from '@/components/crm/ProductionImport';
-import { ProductionDashboard } from '@/components/crm/ProductionDashboard';
 
 export const dynamic = 'force-dynamic';
 
-const pad = (n: number) => String(n).padStart(2, '0');
+const n0 = (n: number) => n.toLocaleString('en-US');
+const h1 = (n: number) => n0(Math.round(n * 10) / 10);
+const day = (back: number) => new Date(Date.parse(`${chicagoDay(new Date())}T00:00:00Z`) - back * 86400_000).toISOString().slice(0, 10);
 
-export default async function ProductionPage() {
-  const profile = await getCurrentProfile();
-  const isOwner = profile?.role === 'owner' || profile?.role === 'admin';
-  if (!isOwner) {
-    return (
-      <>
-        <CrmHeader title="Production" />
-        <Empty>Production is owner/admin-only and isn’t available on your account.</Empty>
-      </>
-    );
+const PERIODS = [
+  { key: 'today', label: 'Today' },
+  { key: 'yesterday', label: 'Yesterday' },
+  { key: 'week', label: '7 days' },
+  { key: '4weeks', label: '4 weeks' },
+  { key: 'month', label: 'This month' },
+  { key: 'last', label: 'Last month' },
+] as const;
+const VIEWS = [{ key: 'total', label: 'Total' }, { key: 'daily', label: 'Daily' }, { key: 'weekly', label: 'Weekly' }] as const;
+
+function resolve(key?: string): { key: string; from: string; to: string; label: string } {
+  const today = day(0);
+  const k = PERIODS.find((p) => p.key === key)?.key ?? 'today';
+  const label = PERIODS.find((p) => p.key === k)!.label;
+  if (k === 'yesterday') return { key: k, from: day(1), to: day(1), label };
+  if (k === 'week') return { key: k, from: day(6), to: today, label };
+  if (k === '4weeks') return { key: k, from: day(27), to: today, label };
+  if (k === 'month') return { key: k, from: `${today.slice(0, 7)}-01`, to: today, label };
+  if (k === 'last') {
+    const [y, m] = today.split('-').map(Number);
+    const py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1;
+    const last = new Date(Date.UTC(py, pm, 0)).getUTCDate();
+    const p2 = (n: number) => String(n).padStart(2, '0');
+    return { key: k, from: `${py}-${p2(pm)}-01`, to: `${py}-${p2(pm)}-${p2(last)}`, label };
   }
+  return { key: 'today', from: today, to: today, label };
+}
 
-  const now = new Date();
-  const y = now.getUTCFullYear();
-  const todayIso = `${y}-${pad(now.getUTCMonth() + 1)}-${pad(now.getUTCDate())}`;
-  const month = `${y}-${pad(now.getUTCMonth() + 1)}`;
+const chip = (on: boolean) => 'shrink-0 rounded-full px-3 py-1.5 text-sm ' + (on ? 'bg-tulip text-ivory' : 'border border-line text-stone hover:border-ink');
 
-  // Initial view: year-to-date across all locations.
-  const summary = await productionSummary({ from: `${y}-01-01`, to: todayIso });
-  const locations = (summary.locations ?? []).map((l) => String(l.location));
+/** One line of numbers that reads on a phone and lines up on a desktop. */
+function Stats({ photos, retakes, crs, hours, perHour }: { photos: number; retakes: number; crs: number; hours: number; perHour: number | null }) {
+  const cell = (label: string, value: string) => (
+    <div className="min-w-0"><div className="text-[11px] uppercase tracking-wider text-stone">{label}</div><div className="tabular-nums text-ink">{value}</div></div>
+  );
+  return (
+    <div className="grid grid-cols-5 gap-2 text-sm sm:w-[26rem]">
+      {cell('Photos', photos ? n0(photos) : '—')}
+      {cell('Retakes', retakes ? n0(retakes) : '—')}
+      {cell('CRs', crs ? n0(crs) : '—')}
+      {cell('Hours', hours ? h1(hours) : '—')}
+      {cell('Per hr', perHour != null ? String(perHour) : '—')}
+    </div>
+  );
+}
 
-  // Initial monthly goal (company-wide, current month). The actual comes from the
-  // same source layer as every other production number. The page opens on the
-  // synced copy so it appears at once; "Refresh live" on the dashboard asks
-  // Connecteam for the numbers as they stand right now.
-  const target = await resolveMonthlyGoal(null, month);
-  const mStart = `${month}-01`;
-  const { summary: monthSummary } = await productionSummaryFromSource({ from: mStart, to: todayIso, prefer: 'stored' });
-  const initialGoal = { target, actual: monthSummary.total_units, location: null as string | null, period: month };
+function Row({ title, sub, stats }: { title: string; sub?: string; stats: Parameters<typeof Stats>[0] }) {
+  return (
+    <div className="flex flex-col gap-1.5 border-t border-line py-3 first:border-t-0 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0"><div className="truncate font-medium text-ink">{title}</div>{sub && <div className="text-xs text-stone">{sub}</div>}</div>
+      <Stats {...stats} />
+    </div>
+  );
+}
 
-  const goals = await getProductionGoals();
-  const hasData = (summary.total_units ?? 0) > 0;
+export default async function ProductionPage({ searchParams }: { searchParams: Promise<{ p?: string; v?: string }> }) {
+  const profile = await getCurrentProfile();
+  if (!(profile?.role === 'owner' || profile?.role === 'admin')) {
+    return (<><CrmHeader title="Production" /><Empty>Production is owner/admin-only and isn’t available on your account.</Empty></>);
+  }
+  const sp = await searchParams;
+  const per = resolve(sp.p);
+  const view = VIEWS.find((v) => v.key === sp.v)?.key ?? 'total';
+  const res = await getTracker({ from: per.from, to: per.to });
+  if (res.status === 'error') return <Empty>Couldn’t read production: {res.message}</Empty>;
 
-  const scopeLabel = (loc: string | null, per: string | null) =>
-    `${loc ?? 'All locations'} · ${per ? new Date(`${per}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' }) : 'Every month'}`;
+  const t = res.locations.reduce((a, l) => ({ photos: a.photos + l.photos, crs: a.crs + l.crs, hours: a.hours + l.hours, retakes: a.retakes + l.retakes }), { photos: 0, crs: 0, hours: 0, retakes: 0 });
+  const href = (p: string, v: string) => `/crm/production?p=${p}&v=${v}`;
+  const bucketStats = (b: TrackerBucket) => ({ photos: b.photos, retakes: b.retakes, crs: b.crs, hours: b.hours, perHour: b.perHour });
+  const buckets = view === 'daily' ? res.days : res.weeks;
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-4xl space-y-5">
       <CrmHeader title="Production" />
-      <p className="-mt-2 text-center text-sm text-stone">Units serviced — measure output, track pace to goal, and click any number to see the units behind it.</p>
 
-      {hasData ? (
-        <ProductionDashboard initialSummary={summary} initialGoal={initialGoal} locations={locations} todayIso={todayIso} />
-      ) : (
-        <Empty>No production loaded yet. Upload a Connecteam export below to get started.</Empty>
+      <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0"><div className="flex gap-2 sm:flex-wrap sm:justify-center">
+        {PERIODS.map((p) => <Link key={p.key} href={href(p.key, view)} className={chip(per.key === p.key)}>{p.label}</Link>)}
+      </div></div>
+      <div className="flex justify-center gap-2">
+        {VIEWS.map((v) => <Link key={v.key} href={href(per.key, v.key)} className={chip(view === v.key)}>{v.label}</Link>)}
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+        {[
+          ['Photos', n0(t.photos), t.retakes ? `${n0(t.retakes)} retakes` : ''],
+          ['Condition reports', n0(t.crs), ''],
+          ['Hours', t.hours ? h1(t.hours) : '—', ''],
+          ['Per hour', t.hours ? String(Math.round(((t.photos + t.crs) / t.hours) * 10) / 10) : '—', 'photos + CRs'],
+        ].map(([label, value, sub]) => (
+          <div key={label} className="rounded-2xl border border-line bg-white px-3 py-3 text-center">
+            <div className="text-[11px] uppercase tracking-wider text-stone">{label}</div>
+            <div className="font-display text-2xl text-ink">{value}</div>
+            {sub && <div className="text-xs text-stone">{sub}</div>}
+          </div>
+        ))}
+      </div>
+      {res.hoursNote && <p className="rounded-xl bg-ivory px-3 py-2 text-center text-sm text-stone">{res.hoursNote}</p>}
+
+      {view !== 'total' && (
+        buckets.length === 0
+          ? <Empty>Nothing recorded for {per.label.toLowerCase()}.</Empty>
+          : <section className="rounded-2xl border border-line bg-white px-4 py-1 sm:px-5">
+              {buckets.map((b) => <Row key={b.key} title={b.label} stats={bucketStats(b)} />)}
+            </section>
       )}
 
-      {/* Goals + import — the "manage" section */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div id="goal-form" className="rounded-2xl border border-line bg-white p-5 transition-shadow">
-          <p className="eyebrow">Goals</p>
-          <h3 className="mt-1 font-display text-lg">Set a monthly target</h3>
-          <p className="mt-1 text-sm text-stone">A target for a location (or all) and month. Leave the month blank to set the default that applies every month.</p>
-          <form action={setProductionGoal} className="mt-3 space-y-3">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="block text-sm">
-                <span className="mb-1 block text-xs text-stone">Location</span>
-                <select name="location" className="w-full rounded-xl border border-line bg-ivory px-3 py-2 text-sm text-ink outline-none focus:border-tulip">
-                  <option value="">All locations</option>
-                  {locations.map((l) => <option key={l} value={l}>{l}</option>)}
-                </select>
-              </label>
-              <label className="block text-sm">
-                <span className="mb-1 block text-xs text-stone">Month (blank = every month)</span>
-                <input type="month" name="period" className="w-full rounded-xl border border-line bg-ivory px-3 py-2 text-sm text-ink outline-none focus:border-tulip" />
-              </label>
-            </div>
-            <label className="block text-sm">
-              <span className="mb-1 block text-xs text-stone">Target units</span>
-              <input type="number" name="target_units" min="0" required placeholder="e.g. 8000" className="w-full rounded-xl border border-line bg-ivory px-3 py-2 text-sm text-ink outline-none focus:border-tulip" />
-            </label>
-            <button className="rounded-full bg-tulip px-4 py-2 text-sm text-ivory hover:bg-tulip-dark">Save target</button>
-          </form>
+      {view === 'total' && res.locations.length === 0 && <Empty>Nothing recorded for {per.label.toLowerCase()} yet.</Empty>}
+      {view === 'total' && res.locations.map((loc) => (
+        <section key={loc.location} className="rounded-2xl border border-line bg-white px-4 pb-1 pt-3 sm:px-5">
+          <h2 className="font-display text-lg text-ink">{loc.location === NO_LOCATION ? 'Hours only' : loc.location}</h2>
+          {loc.people.map((x) => <Row key={x.name} title={x.name} stats={x} />)}
+        </section>
+      ))}
 
-          {goals.length > 0 && (
-            <div className="mt-4 space-y-1.5 border-t border-line pt-3">
-              {goals.map((g) => (
-                <div key={g.id} className="flex items-center justify-between gap-3 text-sm">
-                  <span className="text-ink">{scopeLabel(g.location, g.period)}</span>
-                  <span className="flex items-center gap-3">
-                    <span className="tabular-nums text-stone">{g.target_units.toLocaleString('en-US')} units</span>
-                    <form action={deleteProductionGoal}>
-                      <input type="hidden" name="id" value={g.id} />
-                      <button className="text-xs text-stone hover:text-tulip">Remove</button>
-                    </form>
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <ProductionImport />
-      </div>
+      <p className="text-center text-xs text-stone">
+        {per.label} · {res.productionLabel}. Photos count each package once; retakes are apart. Weeks run Thursday to Wednesday, like pay.
+        {' '}<Link href="/crm/production/recon" className="underline">Month-end recon</Link> · <Link href="/crm/production/goals" className="underline">Goals &amp; import</Link>
+      </p>
     </div>
   );
 }

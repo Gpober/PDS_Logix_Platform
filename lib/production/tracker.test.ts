@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildTracker, NO_LOCATION } from './tracker.ts';
+import { buildBuckets, buildTracker, NO_LOCATION, payWeekStart } from './tracker.ts';
 
 const rows = (n: number, location: string, staff_name: string, service_type: string) => Array(n).fill({ location, staff_name, service_type });
 
@@ -39,4 +39,22 @@ test('hours with no production show up under their own heading, the clock name m
   assert.equal(t[t.length - 1].location, NO_LOCATION);
   assert.equal(t[t.length - 1].people[0].name, 'Pat Newhire');
   assert.equal(t[0].people[0].hours, 5);
+});
+
+test('pay weeks run Thursday to Wednesday and days roll up into them', () => {
+  assert.equal(payWeekStart('2026-12-10'), '2026-12-10'); // a Thursday
+  assert.equal(payWeekStart('2026-12-16'), '2026-12-10'); // the Wednesday ending that week
+  assert.equal(payWeekStart('2026-12-17'), '2026-12-17');
+  const prod = [
+    ...Array(5).fill({ location: 'Manheim Dallas', staff_name: 'A B', service_type: '7 Standard Photos', day: '2026-12-11' }),
+    ...Array(3).fill({ location: 'Manheim Dallas', staff_name: 'A B', service_type: 'Condition Report', day: '2026-12-16' }),
+    ...Array(2).fill({ location: 'Manheim Dallas', staff_name: 'A B', service_type: 'Condition Report', day: '2026-12-17' }),
+  ];
+  const clock = [{ name: 'A B', hours: 8, day: '2026-12-11' }, { name: 'A B', hours: 8, day: '2026-12-17' }];
+  const weeks = buildBuckets(prod, clock, 'week');
+  assert.deepEqual(weeks.map((w) => [w.key, w.photos, w.crs, w.hours]), [['2026-12-17', 0, 2, 8], ['2026-12-10', 5, 3, 8]]);
+  const days = buildBuckets(prod, clock, 'day');
+  assert.equal(days.length, 3);
+  assert.equal(days[0].key, '2026-12-17');
+  assert.equal(days.find((d) => d.key === '2026-12-11')!.perHour, 0.63);
 });
