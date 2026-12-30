@@ -20,6 +20,7 @@ import {
   productionSummary,
 } from '@/lib/crm/data';
 import { productionSummaryFromSource } from '@/lib/production/source';
+import { getInvoiceCrew } from '@/lib/production/invoiceCrew';
 import {
   listReconBatches,
   reconExceptions,
@@ -50,6 +51,7 @@ import {
   getAccountDetail,
   getEntryDetail,
   getLedgerInvoice,
+  getInvoiceDetail,
   getApAging,
   getBalanceSheet,
   getBooksFreshness,
@@ -299,6 +301,16 @@ const ALL_TOOLS: Anthropic.Tool[] = [
         number: { type: 'string', description: 'A specific invoice number to look up (optional).' },
         customer: { type: 'string', description: 'Only this customer\'s unpaid invoices (optional).' },
       },
+    },
+  },
+  {
+    name: 'invoice_crew',
+    description:
+      "WHO DID THE WORK BEHIND AN INVOICE, billed by person. For one Manheim invoice number: each writer (condition reports) and photographer, with quantity x rate = amount, adding up to the invoice's own department lines. Quantities are split in proportion to each person's recorded production for the invoice's location and billing period. Also returns what production recorded for the period, so a difference between billed and recorded is visible. Use for 'who did invoice 5955', 'how much of this invoice is Blanca's', 'split this invoice by person'.",
+    input_schema: {
+      type: 'object',
+      properties: { number: { type: 'string', description: 'The invoice number, e.g. 5955.' } },
+      required: ['number'],
     },
   },
   {
@@ -1161,6 +1173,27 @@ async function dispatch(name: string, input: Json): Promise<unknown> {
       };
     }
 
+    case 'invoice_crew': {
+      const number = typeof input.number === 'string' ? input.number.trim() : '';
+      if (!number) return { error: 'Say which invoice number.' };
+      const one = await getInvoiceDetail(number);
+      if (one.status === 'not_configured') return BOOKS_NOT_CONFIGURED;
+      if (one.status === 'error') return { error: one.message };
+      if (!one.data) return { error: `No invoice numbered ${number}.` };
+      const crew = await getInvoiceCrew(one.data).catch(() => null);
+      if (!crew) return { error: 'This invoice is not a Manheim location invoice, so there is no crew to show.' };
+      return {
+        invoice: number,
+        customer: one.data.customer,
+        location: crew.location,
+        period: { from: crew.from, to: crew.to },
+        departments: crew.groups
+          .filter((g) => g.shares.length > 0)
+          .map((g) => ({ department: g.department, billed_qty: g.billed, billed_amount: g.billedAmount, recorded_units: g.recorded, people: g.shares })),
+        retakes_recorded: crew.groups.find((g) => g.department === 'Retakes')?.recorded ?? 0,
+        source: 'I AM CFO ledger (billed) and the synced production copy (recorded)',
+      };
+    }
     case 'get_invoices': {
       const number = typeof input.number === 'string' && input.number.trim() ? input.number.trim() : undefined;
       if (number) {
