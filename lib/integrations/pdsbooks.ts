@@ -178,6 +178,16 @@ function scoped(q: any): any {
 // Pull the P&L-relevant lines (income + expense sections) for a window.
 // Memoized per request, so the overview's several readers share one download.
 const fetchPLLines = cache(async function fetchPLLines(from: string, to: string): Promise<RawLine[]> {
+  // Summary first: the database returns the income and expense lines already
+  // summed per customer, account and day (about a ninth of the rows, posting
+  // rule applied). The raw download below is the fallback if that is unavailable.
+  try {
+    return await fetchAll((lo, hi) =>
+      db().rpc('ledger_pnl_rows_v1', { p_from: from, p_to: to, p_org_id: ORG_ID ?? null }).range(lo, hi),
+    );
+  } catch {
+    // fall through to the line-by-line read
+  }
   return fetchAll((lo, hi) =>
     scoped(
       db()
