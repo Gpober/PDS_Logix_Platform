@@ -1,4 +1,5 @@
 import { readProduction } from './source';
+import { billedShares, type BilledShare } from './billedShares';
 import type { InvoiceDetail } from '@/lib/integrations/pdsbooks';
 
 // Who produced the work behind an invoice: the writers (condition reports) and
@@ -8,12 +9,17 @@ import type { InvoiceDetail } from '@/lib/integrations/pdsbooks';
 
 export interface CrewGroup {
   department: 'Condition Reports' | 'Photography' | 'Retakes';
+  /** The invoice's billed amount for this department, split by person (empty for retakes). */
+  shares: BilledShare[];
+  billedAmount: number | null;
   /** What the invoice bills for this department (null for retakes, which have no invoice line). */
   billed: number | null;
   /** Units recorded in production for the same location and period. */
   recorded: number;
   people: { name: string; units: number }[];
 }
+
+export type { BilledShare };
 
 export interface InvoiceCrew {
   location: string;
@@ -72,12 +78,12 @@ export async function getInvoiceCrew(d: InvoiceDetail): Promise<InvoiceCrew | nu
     byDept.set(g, people);
   }
 
-  const billed = (match: (product: string) => boolean) =>
-    d.lines.filter((l) => match((l.product ?? '').toLowerCase())).reduce((t, l) => t + l.qty, 0);
-  const billedBy: Record<CrewGroup['department'], number | null> = {
-    'Condition Reports': billed((p) => p === 'cr' || p.includes('condition')) || null,
-    Photography: billed((p) => p.includes('photo')) || null,
-    Retakes: null,
+  const linesFor = (match: (product: string) => boolean) =>
+    d.lines.filter((l) => l.amount !== 0 && match((l.product ?? '').toLowerCase()));
+  const billedLines: Record<CrewGroup['department'], ReturnType<typeof linesFor>> = {
+    'Condition Reports': linesFor((p) => p === 'cr' || p.includes('condition')),
+    Photography: linesFor((p) => p.includes('photo')),
+    Retakes: [],
   };
 
   const groups: CrewGroup[] = [];
@@ -85,8 +91,17 @@ export async function getInvoiceCrew(d: InvoiceDetail): Promise<InvoiceCrew | nu
     const people = [...(byDept.get(department) ?? new Map<string, number>())]
       .map(([name, units]) => ({ name, units }))
       .sort((a, b) => b.units - a.units);
-    if (people.length === 0 && billedBy[department] === null) continue;
-    groups.push({ department, billed: billedBy[department], recorded: people.reduce((t, p) => t + p.units, 0), people });
+    const lines = billedLines[department];
+    if (people.length === 0 && lines.length === 0) continue;
+    const qty = lines.reduce((t, l) => t + l.qty, 0);
+    groups.push({
+      department,
+      billed: lines.length ? qty : null,
+      billedAmount: lines.length ? lines.reduce((t, l) => t + l.amount, 0) : null,
+      recorded: people.reduce((t, p) => t + p.units, 0),
+      people,
+      shares: lines.length ? billedShares(lines, people) : [],
+    });
   }
   return groups.length ? { location, ...period, groups } : null;
 }
