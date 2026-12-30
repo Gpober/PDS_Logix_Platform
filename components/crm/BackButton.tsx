@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
 // One back control, in the same place on every detail page: top left, big
@@ -20,7 +19,7 @@ export function BackButton({ href, label = 'Back' }: { href?: string; label?: st
   return (
     <div className="mb-4">
       {href ? (
-        <Link href={href} className={look}>{body}</Link>
+        <a href={href} className={look}>{body}</a>
       ) : (
         <button type="button" onClick={() => router.back()} className={look}>{body}</button>
       )}

@@ -181,7 +181,6 @@
     order: -1; display: block; justify-items: normal; text-align: left; font-size: 0.95rem; font-weight: 500; margin-bottom: 0.15rem;
   }
   .stack-table td[data-primary]::before { content: none; }
-  .stack-table td a { padding: 0.15rem 0; }
   .stack-table td { border-top: 0 !important; }
   .stack-table tbody tr + tr { border-top: 1px solid #28303A; }
   .stack-table td[data-label='Notes'], .stack-table td[data-label='Memo'] { grid-template-columns: minmax(0, 1fr); justify-items: stretch; text-align: left; }
