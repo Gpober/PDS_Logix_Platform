@@ -31,12 +31,12 @@ export default async function ProductionPage() {
   const locations = (summary.locations ?? []).map((l) => String(l.location));
 
   // Initial monthly goal (company-wide, current month). The actual comes from the
-  // same source layer as every other production number — the current month is
-  // inside the live window, so pace-to-goal reflects Connecteam as it stands now
-  // rather than last night's copy.
+  // same source layer as every other production number. The page opens on the
+  // synced copy so it appears at once; "Refresh live" on the dashboard asks
+  // Connecteam for the numbers as they stand right now.
   const target = await resolveMonthlyGoal(null, month);
   const mStart = `${month}-01`;
-  const { summary: monthSummary } = await productionSummaryFromSource({ from: mStart, to: todayIso });
+  const { summary: monthSummary } = await productionSummaryFromSource({ from: mStart, to: todayIso, prefer: 'stored' });
   const initialGoal = { target, actual: monthSummary.total_units, location: null as string | null, period: month };
 
   const goals = await getProductionGoals();

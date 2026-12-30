@@ -295,6 +295,7 @@ export function ProductionDashboard({
   const [summary, setSummary] = useState<Summary>(initialSummary);
   const [goal, setGoal] = useState<Goal | null>(initialGoal);
   const [loading, setLoading] = useState(false);
+  const [src, setSrc] = useState<{ label?: string; live?: boolean } | null>(null);
 
   // drill state
   const [drillService, setDrillService] = useState<string | null>(null);
@@ -316,18 +317,20 @@ export function ProductionDashboard({
     setTimeout(() => document.getElementById('prod-detail')?.scrollIntoView({ behavior: 'smooth' }), 60);
   }, [todayIso]);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (live = false) => {
     setLoading(true);
     const p = new URLSearchParams();
     if (location) p.set('location', location);
     if (range.from) p.set('from', range.from);
     if (range.to) p.set('to', range.to);
     if (range.month) p.set('month', range.month);
+    if (live) p.set('live', '1');
     try {
       const res = await fetch(`/api/production/summary?${p}`);
       const data = await res.json();
       if (data.summary) setSummary(data.summary);
       setGoal(data.goal ?? null);
+      setSrc(data.source ? { label: data.source.label, live: data.source.live } : null);
     } finally { setLoading(false); }
   }, [location, range]);
 
@@ -372,8 +375,13 @@ export function ProductionDashboard({
           options={[{ v: '', label: 'All locations' }, ...locations.map((l) => ({ v: l, label: l }))]} />
         <Segmented value={preset} onChange={setPreset}
           options={[{ v: 'month', label: 'This month' }, { v: 'last', label: 'Last month' }, { v: 'quarter', label: 'Quarter' }, { v: 'ytd', label: 'YTD' }, { v: 'all', label: 'All' }]} />
+        <button type="button" onClick={() => load(true)} disabled={loading}
+          className="rounded-full border border-line px-3 py-1.5 text-xs text-ink hover:border-tulip disabled:opacity-50">
+          Refresh live
+        </button>
         {loading && <span className="text-xs text-stone">Loading…</span>}
       </div>
+      {src?.label && <p className="-mt-3 text-center text-xs text-stone">{src.live ? 'Live from Connecteam, just now.' : 'Showing the synced copy (updated nightly). Tap Refresh live for the numbers as they stand now.'}</p>}
 
       {/* KPIs */}
       <div className="flex justify-center">
