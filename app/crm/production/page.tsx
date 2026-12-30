@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { getCurrentProfile } from '@/lib/crm/data';
 import { chicagoDay, getTracker } from '@/lib/production/trackerData';
-import { NO_LOCATION, type TrackerBucket } from '@/lib/production/tracker';
+import { byDepartment, NO_LOCATION, type TrackerBucket } from '@/lib/production/tracker';
 import { CrmHeader, Empty } from '@/components/crm/ui';
 
 export const dynamic = 'force-dynamic';
@@ -56,6 +56,16 @@ function Stats({ photos, retakes, crs, hours, perHour, rate, pay }: { photos: nu
       {cell('Per hr', perHour != null ? String(perHour) : '—')}
       {cell('Rate', rate ?? '—')}
       {cell('Pay', pay != null ? usd2(pay) : '—')}
+    </div>
+  );
+}
+
+/** A subtotal or total line: bold, tinted, so it reads apart from the people above it. */
+function TotalRow({ title, stats }: { title: string; stats: Parameters<typeof Stats>[0] }) {
+  return (
+    <div className="-mx-4 flex flex-col gap-1.5 border-t border-line bg-ivory px-4 py-3 font-medium sm:-mx-5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+      <div className="text-ink">{title}</div>
+      <Stats {...stats} />
     </div>
   );
 }
@@ -123,13 +133,24 @@ export default async function ProductionPage({ searchParams }: { searchParams: P
       )}
 
       {view === 'total' && res.locations.length === 0 && <Empty>Nothing recorded for {per.label.toLowerCase()} yet.</Empty>}
+      {view === 'total' && res.locations.length > 0 && (
+        <section className="rounded-2xl border border-line bg-white px-4 pb-1 pt-3 sm:px-5">
+          <h2 className="font-display text-lg text-ink">By department</h2>
+          {byDepartment(res.locations.flatMap((l) => l.people)).map((d) => <Row key={d.name} title={d.name} sub={`${d.people.length} ${d.people.length === 1 ? 'person' : 'people'}`} stats={d} />)}
+          <TotalRow title="Total" stats={{ ...t, perHour: t.hours ? Math.round(((t.photos + t.crs) / t.hours) * 100) / 100 : null }} />
+        </section>
+      )}
       {view === 'total' && res.locations.map((loc) => (
         <section key={loc.location} className="rounded-2xl border border-line bg-white px-4 pb-1 pt-3 sm:px-5">
-          <div className="flex items-baseline justify-between gap-2">
-            <h2 className="font-display text-lg text-ink">{loc.location === NO_LOCATION ? 'Hours only' : loc.location}</h2>
-            {loc.pay > 0 && <span className="text-sm text-stone">{usd2(loc.pay)}</span>}
-          </div>
-          {loc.people.map((x) => <Row key={x.name} title={x.name} stats={x} />)}
+          <h2 className="font-display text-lg text-ink">{loc.location === NO_LOCATION ? 'Hours only' : loc.location}</h2>
+          {loc.departments.map((d) => (
+            <div key={d.name} className="mt-2">
+              <div className="pt-1 text-xs font-medium uppercase tracking-wider text-tulip">{d.name}</div>
+              {d.people.map((x) => <Row key={x.name} title={x.name} stats={x} />)}
+              {loc.departments.length > 1 && <TotalRow title={`${d.name} total`} stats={d} />}
+            </div>
+          ))}
+          <TotalRow title={`${loc.location === NO_LOCATION ? 'Hours only' : loc.location} total`} stats={loc} />
         </section>
       ))}
 

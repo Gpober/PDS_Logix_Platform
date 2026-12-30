@@ -22,7 +22,11 @@ export interface TrackerPerson {
   rate: string | null;
   /** Every entry x piece rate + hours x hourly rate, the way the Pay page figures it; null with no rate. */
   pay: number | null;
+  department: Department;
 }
+
+export type Department = 'Photography' | 'Condition Reports' | 'Other';
+export interface TrackerDept { name: Department; photos: number; retakes: number; crs: number; hours: number; perHour: number | null; pay: number; people: TrackerPerson[] }
 
 export interface TrackerLocation {
   location: string;
@@ -31,12 +35,30 @@ export interface TrackerLocation {
   crs: number;
   hours: number;
   pay: number;
+  perHour: number | null;
+  /** The same people, grouped by department (Photography, Condition Reports), each with its totals. */
+  departments: TrackerDept[];
   people: TrackerPerson[];
 }
 
 export const NO_LOCATION = 'Hours only (no production in this period)';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
+
+export function sumDept(name: Department, ps: TrackerPerson[]): TrackerDept {
+  const photos = ps.reduce((t, p) => t + p.photos, 0), crs = ps.reduce((t, p) => t + p.crs, 0), hours = r2(ps.reduce((t, p) => t + p.hours, 0));
+  return {
+    name, photos, crs, hours,
+    retakes: ps.reduce((t, p) => t + p.retakes, 0),
+    perHour: hours > 0 ? r2((photos + crs) / hours) : null,
+    pay: r2(ps.reduce((t, p) => t + (p.pay ?? 0), 0)),
+    people: ps,
+  };
+}
+const DEPTS: Department[] = ['Photography', 'Condition Reports', 'Other'];
+export function byDepartment(ps: TrackerPerson[]): TrackerDept[] {
+  return DEPTS.map((d) => sumDept(d, ps.filter((p) => p.department === d))).filter((d) => d.people.length > 0);
+}
 
 const money = (n: number) => `$${n.toFixed(2)}`;
 export function rateLabel(r: TrackerRate | undefined): string | null {
@@ -59,7 +81,7 @@ export function buildTracker(production: TrackerProd[], clock: TrackerClock[], r
   const where = new Map<string, Map<string, number>>(); // person -> location -> entries
   const person = (name: string): TrackerPerson => {
     let p = people.get(name);
-    if (!p) { p = { name, photos: 0, retakes: 0, crs: 0, hours: 0, perHour: null, rate: null, pay: null }; people.set(name, p); }
+    if (!p) { p = { name, photos: 0, retakes: 0, crs: 0, hours: 0, perHour: null, rate: null, pay: null, department: 'Other' }; people.set(name, p); }
     return p;
   };
 
@@ -85,21 +107,25 @@ export function buildTracker(production: TrackerProd[], clock: TrackerClock[], r
     p.perHour = p.hours > 0 ? r2((p.photos + p.crs) / p.hours) : null;
     const rate = rateOf(p.name);
     p.rate = rateLabel(rate);
+    // A person's department is the work they mostly did; hourly people with no entries are photographers.
+    p.department = p.crs > p.photos + p.retakes ? 'Condition Reports' : p.photos + p.retakes > 0 || rate?.hourly ? 'Photography' : 'Other';
     p.pay = rate && (rate.unit || rate.hourly) ? r2((p.photos + p.retakes + p.crs) * (rate.unit ?? 0) + p.hours * (rate.hourly ?? 0)) : null;
     const w = where.get(p.name);
     const loc = w ? [...w].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0] : NO_LOCATION;
     byLoc.set(loc, [...(byLoc.get(loc) ?? []), p]);
   }
+  const bySize = (a: TrackerPerson, b: TrackerPerson) => b.photos + b.crs - (a.photos + a.crs) || b.hours - a.hours || a.name.localeCompare(b.name);
   return [...byLoc]
-    .map(([location, ps]) => ({
-      location,
-      photos: ps.reduce((t, p) => t + p.photos, 0),
-      retakes: ps.reduce((t, p) => t + p.retakes, 0),
-      crs: ps.reduce((t, p) => t + p.crs, 0),
-      hours: r2(ps.reduce((t, p) => t + p.hours, 0)),
-      pay: r2(ps.reduce((t, p) => t + (p.pay ?? 0), 0)),
-      people: ps.sort((a, b) => b.photos + b.crs - (a.photos + a.crs) || b.hours - a.hours || a.name.localeCompare(b.name)),
-    }))
+    .map(([location, list]) => {
+      const ps = [...list].sort(bySize);
+      const all = sumDept('Other', ps);
+      return {
+        location,
+        photos: all.photos, retakes: all.retakes, crs: all.crs, hours: all.hours, pay: all.pay, perHour: all.perHour,
+        departments: byDepartment(ps),
+        people: ps,
+      };
+    })
     .sort((a, b) => (a.location === NO_LOCATION ? 1 : b.location === NO_LOCATION ? -1 : b.photos + b.crs - (a.photos + a.crs)));
 }
 
