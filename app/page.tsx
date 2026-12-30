@@ -1,14 +1,17 @@
 import { redirect } from 'next/navigation';
 import { getCurrentProfile } from '@/lib/crm/data';
-import { Landing } from '@/components/marketing/Landing';
+import type { Metadata } from 'next';
+import { Entry } from '@/components/crm/Entry';
 
 export const dynamic = 'force-dynamic';
 
-// Signed in, go to work. Signed out, land somewhere that says what this is —
-// previously an anonymous visitor was bounced straight to a password box with
-// no indication of what it belonged to.
+// Internal site: keep it out of search results.
+export const metadata: Metadata = { robots: { index: false, follow: false } };
+
+// Signed in, go to work. Signed out, a plain front door that says this is the
+// PDS staff site and where to sign in. Nothing promotional.
 export default async function Home() {
   const profile = await getCurrentProfile();
   if (profile) redirect('/crm');
-  return <Landing />;
+  return <Entry />;
 }
