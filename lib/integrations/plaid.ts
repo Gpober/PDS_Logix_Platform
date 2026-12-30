@@ -80,3 +80,24 @@ export async function getPlaidCashTotal(): Promise<PlaidCash> {
   }
   return { connected: true, total: Math.round(total * 100) / 100, accounts };
 }
+
+
+// Whether Plaid accepts the keys this site holds. Having keys set is not the
+// same as the keys working (a sandbox secret against the production environment
+// is refused), and the setup page should not send anyone to a button that fails.
+let keysChecked: { at: number; ok: boolean } | null = null;
+
+export async function plaidKeysWork(): Promise<boolean> {
+  if (!isPlaidConfigured()) return false;
+  if (keysChecked && Date.now() - keysChecked.at < 10 * 60_000) return keysChecked.ok;
+  try {
+    await getPlaidClient().institutionsGet({ count: 1, offset: 0, country_codes: [CountryCode.Us] });
+    keysChecked = { at: Date.now(), ok: true };
+  } catch (e) {
+    const code = (e as { response?: { data?: { error_code?: string } } })?.response?.data?.error_code;
+    // Only a clear refusal of the keys counts as not working; a network blip does not.
+    if (code !== 'INVALID_API_KEYS' && code !== 'INVALID_ENVIRONMENT' && code !== 'UNAUTHORIZED_ENVIRONMENT') return true;
+    keysChecked = { at: Date.now(), ok: false };
+  }
+  return keysChecked.ok;
+}

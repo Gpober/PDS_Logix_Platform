@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 const TOUR = [
   { href: '/crm', title: 'Home', text: 'Units, cash, who owes you and this morning’s check, on one page.' },
   { href: '/crm/production', title: 'Production', text: 'Every unit logged, by person, location, service and day.' },
-  { href: '/crm/pay', title: 'Pay', text: 'Hours, units and what each person earned for the pay period.' },
+  { href: '/crm/pay', title: 'Pay', text: 'Everyone paid on each pay date: hours, units, and each day behind them.' },
   { href: '/crm/financials', title: 'Financials', text: 'Profit and loss, balance sheet, receivables, payables and cash flow.' },
   { href: '/crm/recruiting', title: 'Recruiting', text: 'Candidates, the stage each one is at, and your notes.' },
   { href: '/crm/mailbox', title: 'Mailbox and Documents', text: 'The business mailbox and its Drive files, searchable in one place.' },
@@ -39,10 +39,11 @@ export default async function WelcomePage({ searchParams }: { searchParams: Prom
       <header className="panel panel-glow px-5 py-10 text-center">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/pride-crest-white.png" alt="Pride Dealer Services" className="mx-auto h-20 w-auto" />
-        <h1 className="mt-4 font-display text-3xl sm:text-4xl">Welcome{first ? `, ${first}` : ''}</h1>
+        <h1 className="mt-4 font-display text-3xl sm:text-4xl">Welcome to PDS{first ? `, ${first}` : ''}</h1>
+        <p className="mt-1 text-sm font-medium text-tulip">Powered by I AM CFO</p>
         <p className="mx-auto mt-2 max-w-xl text-sm text-stone">
           This is where Pride Dealer Services runs: operations, people and pay, the books, recruiting and marketing in
-          one place. A few connections make it complete. Each takes a minute or two.
+          one place. Your numbers are already here. A few connections make it complete, and each takes a few minutes.
         </p>
       </header>
 
