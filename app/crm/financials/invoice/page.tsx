@@ -1,3 +1,4 @@
+import { BackButton } from '@/components/crm/BackButton';
 import Link from 'next/link';
 import { getInvoiceDetail } from '@/lib/integrations/pdsbooks';
 import { Empty } from '@/components/crm/ui';
@@ -23,9 +24,9 @@ export default async function InvoicePage({ searchParams }: { searchParams: Prom
 
   return (
     <div className="space-y-6">
+      <BackButton href="/crm/financials/ar" label="Back to receivables" />
       <div className="text-center">
-        <Link href="/crm/financials/ar" className="text-xs text-tulip hover:underline">Back to receivables</Link>
-        <h2 className="mt-2 font-display text-2xl">Invoice {d.number}</h2>
+        <h2 className="font-display text-2xl">Invoice {d.number}</h2>
         <p className="mt-1 text-sm text-stone">{d.customer}{d.location && !d.customer.includes(d.location) ? ` · ${d.location}` : ''}</p>
         <p className="mt-1 text-xs text-stone">
           Dated {fdate(d.date)}{d.due ? ` · due ${fdate(d.due)}` : ''}{d.terms ? ` · ${d.terms}` : ''}

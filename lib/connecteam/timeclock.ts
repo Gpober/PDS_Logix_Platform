@@ -52,7 +52,23 @@ const iso = (ts: unknown): string | null => (typeof ts === 'number' && ts > 0 ? 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /** Every person's clocked days between two dates (inclusive). One read per page render. */
-export const readTimeClocks = cache(async (from: string, to: string): Promise<ClockRead> => {
+// A short memory of recent reads, so going from the pay list to a person and
+// back does not wait on Connecteam every time. Failed reads are never kept.
+const recent = new Map<string, { at: number; read: Promise<ClockRead> }>();
+const KEEP_MS = 60_000;
+
+export const readTimeClocks = cache((from: string, to: string): Promise<ClockRead> => {
+  const k = `${from}|${to}`;
+  const hit = recent.get(k);
+  if (hit && Date.now() - hit.at < KEEP_MS) return hit.read;
+  const read = readTimeClocksNow(from, to);
+  recent.set(k, { at: Date.now(), read });
+  read.then((r) => { if (!r.ok) recent.delete(k); }, () => recent.delete(k));
+  if (recent.size > 40) for (const [key, v] of recent) if (Date.now() - v.at >= KEEP_MS) recent.delete(key);
+  return read;
+});
+
+async function readTimeClocksNow(from: string, to: string): Promise<ClockRead> {
   const empty = { byUser: new Map<string, ClockDay[]>(), names: new Map<string, string>() };
   if (!connecteamConfigured()) return { ok: false, message: 'Connecteam is not connected.', ...empty };
 
@@ -96,7 +112,7 @@ export const readTimeClocks = cache(async (from: string, to: string): Promise<Cl
     names,
     byUser: new Map([...byUser].map(([id, days]) => [id, [...days.values()].sort((a, b) => a.date.localeCompare(b.date))])),
   };
-});
+}
 
 const key = (s: string) => norm(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 

@@ -1,3 +1,4 @@
+import { BackButton } from '@/components/crm/BackButton';
 import Link from 'next/link';
 import { getAccountDetail } from '@/lib/integrations/pdsbooks';
 import { Empty } from '@/components/crm/ui';
@@ -38,9 +39,9 @@ export default async function AccountDetailPage({ searchParams }: { searchParams
 
   return (
     <div className="space-y-6">
+      <BackButton href={back.href} label={`Back to the ${back.label}`} />
       <div className="text-center">
-        <Link href={back.href} className="text-xs text-tulip hover:underline">Back to the {back.label}</Link>
-        <h2 className="mt-2 font-display text-2xl">{d.account}</h2>
+        <h2 className="font-display text-2xl">{d.account}</h2>
         <p className="mt-1 text-sm text-stone">
           {d.accountType ? `${d.accountType} · ` : types.length ? `${types.join(', ')} · ` : ''}{who ? `${who} · ` : ''}
           {d.from ? `${fdate(d.from)} to ${fdate(d.to)}` : `Everything through ${fdate(d.to)}`}
