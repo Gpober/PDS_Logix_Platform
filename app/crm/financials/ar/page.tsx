@@ -7,9 +7,10 @@ import { BooksNote, Kpi, usd, usd2 } from '@/components/crm/FinReport';
 
 export const dynamic = 'force-dynamic';
 
-type Bucket = 'current' | '1-30' | '31-60' | '61-90' | '90plus';
+type Bucket = 'current' | 'late' | '1-30' | '31-60' | '61-90' | '90plus';
 const BUCKETS: Record<Bucket, { label: string; test: (days: number) => boolean }> = {
   current: { label: 'Not yet due', test: (d) => d <= 0 },
+  late: { label: 'Past due', test: (d) => d > 0 },
   '1-30': { label: '1–30 days late', test: (d) => d > 0 && d <= 30 },
   '31-60': { label: '31–60 days late', test: (d) => d > 30 && d <= 60 },
   '61-90': { label: '61–90 days late', test: (d) => d > 60 && d <= 90 },
@@ -51,6 +52,37 @@ export default async function ArPage({ searchParams }: { searchParams: Promise<{
         </div>
       )}
 
+      {invoices.length > 0 && (
+        <div id="invoices" className="scroll-mt-4">
+          <h3 className="mb-1 text-center font-display text-lg">Open invoices</h3>
+          {filtered ? (
+            <p className="mb-3 text-center text-xs text-stone">
+              Showing {shown.length} of {invoices.length}{bucket ? ` · ${BUCKETS[bucket].label}` : ''}{customerFilter ? ` · ${customerFilter}` : ''} ·{' '}
+              <Link href="/crm/financials/ar" className="text-tulip hover:underline">show all</Link>
+            </p>
+          ) : <div className="mb-3" />}
+          <div className="overflow-x-auto rounded-2xl border border-line bg-white">
+            <table className="stack-table w-full text-sm">
+              <thead className="border-b border-line text-xs text-stone">
+                <tr>
+                  <th className="px-4 py-3 text-center font-medium">Invoice</th>
+                  <th className="px-4 py-3 text-center font-medium">Customer</th>
+                  <th className="px-4 py-3 text-center font-medium">Dated</th>
+                  <th className="px-4 py-3 text-center font-medium">Due</th>
+                  <th className="px-4 py-3 text-center font-medium">Days late</th>
+                  <th className="px-4 py-3 text-center font-medium">Balance</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {shown.map((i) => (
+                  <InvoiceRow key={i.number} inv={i} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {rows.length === 0 ? <Empty>No open receivables.</Empty> : (
         <div className="overflow-x-auto rounded-2xl border border-line bg-white">
           <table className="stack-table w-full text-sm">
@@ -80,37 +112,6 @@ export default async function ArPage({ searchParams }: { searchParams: Promise<{
               </tr>
             </tbody>
           </table>
-        </div>
-      )}
-
-      {invoices.length > 0 && (
-        <div id="invoices" className="scroll-mt-4">
-          <h3 className="mb-1 text-center font-display text-lg">Open invoices</h3>
-          {filtered ? (
-            <p className="mb-3 text-center text-xs text-stone">
-              Showing {shown.length} of {invoices.length}{bucket ? ` · ${BUCKETS[bucket].label}` : ''}{customerFilter ? ` · ${customerFilter}` : ''} ·{' '}
-              <Link href="/crm/financials/ar" className="text-tulip hover:underline">show all</Link>
-            </p>
-          ) : <div className="mb-3" />}
-          <div className="overflow-x-auto rounded-2xl border border-line bg-white">
-            <table className="stack-table w-full text-sm">
-              <thead className="border-b border-line text-xs text-stone">
-                <tr>
-                  <th className="px-4 py-3 text-center font-medium">Invoice</th>
-                  <th className="px-4 py-3 text-center font-medium">Customer</th>
-                  <th className="px-4 py-3 text-center font-medium">Dated</th>
-                  <th className="px-4 py-3 text-center font-medium">Due</th>
-                  <th className="px-4 py-3 text-center font-medium">Days late</th>
-                  <th className="px-4 py-3 text-center font-medium">Balance</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {shown.map((i) => (
-                  <InvoiceRow key={i.number} inv={i} />
-                ))}
-              </tbody>
-            </table>
-          </div>
         </div>
       )}
     </div>
