@@ -570,9 +570,8 @@ export const getLedgerControl = cache(async function getLedgerControl(): Promise
 
 async function cashPosition(): Promise<{ receivables: { total: number; pastDue: number }; payables: { total: number }; asOf: string }> {
   const now = new Date();
-  const [{ data: ar }, { data: ap }, { data: latest }] = await Promise.all([
+  const [{ data: ar }, { data: latest }] = await Promise.all([
     getOpenInvoices().then((r) => ({ data: r.status === 'ok' ? r.data.invoices.map((i) => ({ open_balance: i.balance, due_date: i.daysPastDue > 0 ? '1970-01-01' : null })) : [] })),
-    scoped(db().from('ap_aging').select('open_balance')).gt('open_balance', 0),
     scoped(db().from('journal_entry_lines').select('date')).order('date', { ascending: false }).limit(1).maybeSingle(),
   ]);
   let total = 0, pastDue = 0;
@@ -581,15 +580,13 @@ async function cashPosition(): Promise<{ receivables: { total: number; pastDue: 
     total += b;
     if (r.due_date && new Date(r.due_date) < now) pastDue += b;
   }
-  // Payables come from the ledger, not the open-bills list: old bills cleared by
-  // journal entry still sit in that list and would overstate what is owed.
-  void ap;
+  // Payables come from the ledger only. The old QuickBooks open-bill list is not
+  // read anywhere: it is a frozen export and shows bills that were long since settled.
   const control = await getLedgerControl().catch(() => null);
-  const openBills = ((ap ?? []) as { open_balance: number }[]).reduce((s, r) => s + num(r.open_balance), 0);
   return {
     // Same rule for receivables: the ledger balance is what the books carry.
     receivables: { total: control ? control.receivable : round2(total), pastDue: round2(pastDue) },
-    payables: { total: control ? control.payable : round2(openBills) },
+    payables: { total: control ? control.payable : 0 },
     asOf: (latest as { date?: string } | null)?.date ?? '',
   };
 }
@@ -646,39 +643,20 @@ export interface ApAgingRow {
   total: number;
 }
 
-// A/P aging by vendor, bucketed by days past the due date — the payables view.
+// Payables, from the ledger's Accounts Payable control account. The books carry no
+// open vendor bills for PDS (wages are paid through payroll), so when the ledger
+// nets to zero there is nothing to age. The old QuickBooks open-bill list is not
+// read: it is a frozen export and would show bills that were settled long ago.
 export async function getApAging(): Promise<BooksResult<{ rows: ApAgingRow[]; totals: Omit<ApAgingRow, 'vendor'>; asOf: string; ledgerBalance: number | null; billCount: number; oldestBill: string | null; newestBill: string | null }>> {
   if (!booksConfigured()) return { status: 'not_configured' };
   try {
-    const data = await fetchAll((lo, hi) =>
-      scoped(db().from('ap_aging').select('vendor,due_date,open_balance')).gt('open_balance', 0).range(lo, hi),
-    ) as unknown as { vendor: string | null; due_date: string | null; open_balance: number }[];
-
-    const now = Date.now();
-    const map = new Map<string, ApAgingRow>();
-    for (const r of data) {
-      const key = (r.vendor ?? 'Unknown').trim() || 'Unknown';
-      const row = map.get(key) ?? { vendor: key, current: 0, d31_60: 0, d61_90: 0, d90_plus: 0, total: 0 };
-      const bal = num(r.open_balance);
-      const days = r.due_date ? Math.floor((now - new Date(r.due_date).getTime()) / 86_400_000) : 0;
-      if (days <= 30) row.current += bal;
-      else if (days <= 60) row.d31_60 += bal;
-      else if (days <= 90) row.d61_90 += bal;
-      else row.d90_plus += bal;
-      row.total += bal;
-      map.set(key, row);
-    }
-    const rows = [...map.values()]
-      .map((r) => ({ vendor: r.vendor, current: round2(r.current), d31_60: round2(r.d31_60), d61_90: round2(r.d61_90), d90_plus: round2(r.d90_plus), total: round2(r.total) }))
-      .sort((a, b) => b.total - a.total);
-    const totals = rows.reduce(
-      (s, r) => ({ current: round2(s.current + r.current), d31_60: round2(s.d31_60 + r.d31_60), d61_90: round2(s.d61_90 + r.d61_90), d90_plus: round2(s.d90_plus + r.d90_plus), total: round2(s.total + r.total) }),
-      { current: 0, d31_60: 0, d61_90: 0, d90_plus: 0, total: 0 },
-    );
-    const dated = await fetchAll((lo, hi) => scoped(db().from('ap_aging').select('date')).gt('open_balance', 0).range(lo, hi)) as unknown as { date: string | null }[];
-    const dates = dated.map((d) => d.date).filter((d): d is string => Boolean(d)).sort();
-    const ledger = await getLedgerControl().then((c) => c.payable).catch(() => null);
-    return { status: 'ok', data: { rows, totals, asOf: '', ledgerBalance: ledger, billCount: dated.length, oldestBill: dates[0] ?? null, newestBill: dates[dates.length - 1] ?? null } };
+    const owed = await getLedgerControl().then((c) => c.payable);
+    const amount = owed > 0.005 ? round2(owed) : 0;
+    // No per-bill detail exists in the ledger's control account, so any balance is
+    // shown as one line, not aged.
+    const rows: ApAgingRow[] = amount > 0 ? [{ vendor: 'Payables per the books', current: amount, d31_60: 0, d61_90: 0, d90_plus: 0, total: amount }] : [];
+    const totals = { current: amount, d31_60: 0, d61_90: 0, d90_plus: 0, total: amount };
+    return { status: 'ok', data: { rows, totals, asOf: '', ledgerBalance: owed, billCount: 0, oldestBill: null, newestBill: null } };
   } catch (e) {
     return { status: 'error', message: e instanceof Error ? e.message : 'Could not read payables.' };
   }
@@ -742,15 +720,14 @@ export interface CashFlow {
 }
 
 // Forward cash view: open receivables (money due in, by due date) and what is
-// owed out. Receivables come from the books' own open invoices. Payables follow
-// the ledger: QuickBooks' old open-bill list is left over from before the move and
-// is only used when it agrees with the ledger. Optional window filters by due date.
+// owed out. Receivables come from the books' own open invoices. Payables are the
+// ledger's Accounts Payable balance; QuickBooks' old open-bill list is not read.
+// Optional window filters by due date.
 export async function getCashFlow(range?: { from?: string; to?: string }): Promise<BooksResult<CashFlow>> {
   if (!booksConfigured()) return { status: 'not_configured' };
   try {
-    const [openRes, apRes, control] = await Promise.all([
+    const [openRes, control] = await Promise.all([
       getOpenInvoices(),
-      scoped(db().from('ap_aging').select('vendor,due_date,open_balance,number')).gt('open_balance', 0),
       getLedgerControl().catch(() => null),
     ]);
     if (openRes.status === 'error') throw new Error(openRes.message);
@@ -768,16 +745,10 @@ export async function getCashFlow(range?: { from?: string; to?: string }): Promi
       .map((i) => ({ customer: (i.customer.split(':')[0] || '').trim() || 'Not specified', amount: round2(i.balance), dueDate: i.due, number: i.number || null }))
       .sort((a, b) => b.amount - a.amount);
 
-    const bills = ((apRes.data ?? []) as { vendor: string | null; due_date: string | null; open_balance: number; number: string | null }[])
-      .map((r) => ({ vendor: r.vendor ?? 'Unknown', amount: round2(num(r.open_balance)), dueDate: r.due_date, number: r.number ?? null }));
-    const billsTotal = round2(bills.reduce((t, b) => t + b.amount, 0));
+    // What is owed out is the ledger's Accounts Payable balance, nothing else.
     const notes: string[] = [];
-    let owed = bills;
-    if (control && Math.abs(control.payable - billsTotal) >= 1) {
-      const usdN = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n);
-      owed = control.payable > 0.005 ? [{ vendor: 'Payables per the books', amount: round2(control.payable), dueDate: null, number: null }] : [];
-      notes.push(`The old open-bill list (${usdN(billsTotal)}) is left over from QuickBooks and is not carried in the ledger, so the forecast uses what the books say is owed: ${usdN(control.payable)}.`);
-    }
+    const owed: { vendor: string; amount: number; dueDate: string | null; number: string | null }[] =
+      control && control.payable > 0.005 ? [{ vendor: 'Payables per the books', amount: round2(control.payable), dueDate: null, number: null }] : [];
     const payables = owed.filter((b) => inWindow(b.dueDate)).sort((a, b) => b.amount - a.amount);
 
     const dueIn = round2(dueReceivables.reduce((s, r) => s + r.amount, 0));
@@ -1099,7 +1070,8 @@ export async function getAccountDetail(account: string | string[] | null, range:
 // QuickBooks was retired for PDS on 2026-11-19: the I AM CFO ledger is the
 // system of record. Open invoices, single invoices, payments and new invoices
 // all go through the ledger's own functions in this same database. The
-// ar_aging_detail / ap_aging tables are QuickBooks' last export and are frozen.
+// ar_aging_detail / ap_aging tables are QuickBooks' last export and are frozen;
+// nothing in this app reads them.
 
 export interface OpenInvoice {
   number: string;

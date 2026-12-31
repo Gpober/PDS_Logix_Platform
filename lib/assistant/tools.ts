@@ -1473,14 +1473,9 @@ async function dispatch(name: string, input: Json): Promise<unknown> {
         as_of: d.asOf || 'today',
         buckets: 'current (not yet due), d1_30 (1-30 days past due), 31-60, 61-90, 90+ days. Everything except current is past due.',
         owed_per_the_ledger: d.ledgerBalance,
-        open_bills_listed_in_quickbooks: { count: d.billCount, total: d.totals.total, oldest: d.oldestBill, newest: d.newestBill },
         totals: d.totals,
         vendors: d.rows,
-        note:
-          d.ledgerBalance !== null && Math.abs(d.ledgerBalance - d.totals.total) >= 1
-            ? 'The ledger (which the balance sheet and monthly packet use) and the open-bill list disagree. Report owed_per_the_ledger as what is owed. The listed bills are leftovers from QuickBooks, which PDS no longer uses (the books are kept in I AM CFO now): their balance was cleared in the ledger. Describe them as old QuickBooks leftovers, not money owed.'
-            : undefined,
-        source: 'I AM CFO ledger for the balance; the bill list is QuickBooks\' frozen export',
+        source: 'I AM CFO ledger (Accounts Payable control account)',
       };
     }
 
