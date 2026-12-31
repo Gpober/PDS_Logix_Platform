@@ -7,9 +7,10 @@ import { BooksNote, Kpi, usd, usd2 } from '@/components/crm/FinReport';
 
 export const dynamic = 'force-dynamic';
 
-type Bucket = 'current' | '31-60' | '61-90' | '90plus';
+type Bucket = 'current' | '1-30' | '31-60' | '61-90' | '90plus';
 const BUCKETS: Record<Bucket, { label: string; test: (days: number) => boolean }> = {
-  current: { label: 'Current (30 days or less)', test: (d) => d <= 30 },
+  current: { label: 'Not yet due', test: (d) => d <= 0 },
+  '1-30': { label: '1–30 days late', test: (d) => d > 0 && d <= 30 },
   '31-60': { label: '31–60 days late', test: (d) => d > 30 && d <= 60 },
   '61-90': { label: '61–90 days late', test: (d) => d > 60 && d <= 90 },
   '90plus': { label: 'More than 90 days late', test: (d) => d > 90 },
@@ -35,9 +36,10 @@ export default async function ArPage({ searchParams }: { searchParams: Promise<{
       <p className="text-center text-sm text-stone">Accounts receivable: unpaid invoices in the I AM CFO books, as of today</p>
 
       <div className="flex justify-center"><ExportButton raw fileName="PDS open invoices" sheet="Open invoices" rows={invoices.map((i) => ({ Invoice: i.number, Customer: i.customer, Location: i.location ?? '', Dated: i.date, Due: i.due ?? '', 'Days late': i.daysPastDue, Total: i.total, Balance: i.balance }))} /></div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-6">
         <div className="col-span-2 sm:col-span-1"><Kpi label="Total open" value={usd(totals.total)} href={`/crm/financials/account?account=${encodeURIComponent('Accounts Receivable (A/R)')}&back=balance-sheet`} sub="See the entries" /></div>
-        <Kpi label="Current" value={usd(totals.current)} href={bucketHref('current')} sub="See the invoices" />
+        <Kpi label="Not yet due" value={usd(totals.current)} href={bucketHref('current')} sub="See the invoices" />
+        <Kpi label="1–30 late" value={usd(totals.d1_30)} bad={totals.d1_30 > 0} href={bucketHref('1-30')} sub="See the invoices" />
         <Kpi label="31–60" value={usd(totals.d31_60)} href={bucketHref('31-60')} sub="See the invoices" />
         <Kpi label="61–90" value={usd(totals.d61_90)} href={bucketHref('61-90')} sub="See the invoices" />
         <Kpi label="90+" value={usd(totals.d90_plus)} bad={totals.d90_plus > 0} href={bucketHref('90plus')} sub="See the invoices" />
@@ -53,13 +55,14 @@ export default async function ArPage({ searchParams }: { searchParams: Promise<{
         <div className="overflow-x-auto rounded-2xl border border-line bg-white">
           <table className="stack-table w-full text-sm">
             <thead className="border-b border-line text-left text-xs uppercase tracking-wider text-stone">
-              <tr><th className="px-4 py-3 font-medium">Client</th><th className="px-4 py-3 font-medium">Current</th><th className="px-4 py-3 font-medium">31–60</th><th className="px-4 py-3 font-medium">61–90</th><th className="px-4 py-3 font-medium">90+</th><th className="px-4 py-3 font-medium">Total</th></tr>
+              <tr><th className="px-4 py-3 font-medium">Client</th><th className="px-4 py-3 font-medium">Not yet due</th><th className="px-4 py-3 font-medium">1–30</th><th className="px-4 py-3 font-medium">31–60</th><th className="px-4 py-3 font-medium">61–90</th><th className="px-4 py-3 font-medium">90+</th><th className="px-4 py-3 font-medium">Total</th></tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.customer} className="border-t border-line hover:bg-blush/30">
                   <td data-primary="" className="px-4 py-2.5 text-ink"><Link href={`/crm/financials/ar?customer=${encodeURIComponent(r.customer)}`} className="hover:text-tulip hover:underline">{r.customer}</Link></td>
-                  <td data-label="Current" className="px-4 py-2.5 tabular-nums text-stone">{r.current ? <Link href={bucketHref('current', r.customer)} className="underline decoration-dotted underline-offset-4 hover:text-tulip">{usd2(r.current)}</Link> : '—'}</td>
+                  <td data-label="Not yet due" className="px-4 py-2.5 tabular-nums text-stone">{r.current ? <Link href={bucketHref('current', r.customer)} className="underline decoration-dotted underline-offset-4 hover:text-tulip">{usd2(r.current)}</Link> : '—'}</td>
+                  <td data-label="1 to 30 days" className="px-4 py-2.5 tabular-nums text-stone">{r.d1_30 ? <Link href={bucketHref('1-30', r.customer)} className="underline decoration-dotted underline-offset-4 hover:text-tulip">{usd2(r.d1_30)}</Link> : '—'}</td>
                   <td data-label="31 to 60 days" className="px-4 py-2.5 tabular-nums text-stone">{r.d31_60 ? <Link href={bucketHref('31-60', r.customer)} className="underline decoration-dotted underline-offset-4 hover:text-tulip">{usd2(r.d31_60)}</Link> : '—'}</td>
                   <td data-label="61 to 90 days" className="px-4 py-2.5 tabular-nums text-stone">{r.d61_90 ? <Link href={bucketHref('61-90', r.customer)} className="underline decoration-dotted underline-offset-4 hover:text-tulip">{usd2(r.d61_90)}</Link> : '—'}</td>
                   <td data-label="Over 90 days" className={'px-4 py-2.5 tabular-nums ' + (r.d90_plus ? 'text-[#B91C1C]' : 'text-stone')}>{r.d90_plus ? <Link href={bucketHref('90plus', r.customer)} className="underline decoration-dotted underline-offset-4">{usd2(r.d90_plus)}</Link> : '—'}</td>
@@ -68,7 +71,8 @@ export default async function ArPage({ searchParams }: { searchParams: Promise<{
               ))}
               <tr className="border-t-2 border-line bg-blush/20 font-medium">
                 <td data-primary="" className="px-4 py-2.5">Total</td>
-                <td data-label="Current" className="px-4 py-2.5 tabular-nums">{usd2(totals.current)}</td>
+                <td data-label="Not yet due" className="px-4 py-2.5 tabular-nums">{usd2(totals.current)}</td>
+                <td data-label="1 to 30 days" className="px-4 py-2.5 tabular-nums">{usd2(totals.d1_30)}</td>
                 <td data-label="31 to 60 days" className="px-4 py-2.5 tabular-nums">{usd2(totals.d31_60)}</td>
                 <td data-label="61 to 90 days" className="px-4 py-2.5 tabular-nums">{usd2(totals.d61_90)}</td>
                 <td data-label="Over 90 days" className="px-4 py-2.5 tabular-nums">{usd2(totals.d90_plus)}</td>

@@ -152,7 +152,7 @@ export async function getHomeData(): Promise<HomeData> {
     : [];
   const topAr = agingRes.status === 'ok'
     ? agingRes.data.rows.slice(0, 4).map((r) => ({
-        customer: r.customer, total: r.total, pastDue: Math.round((r.d31_60 + r.d61_90 + r.d90_plus) * 100) / 100,
+        customer: r.customer, total: r.total, pastDue: Math.round((r.d1_30 + r.d31_60 + r.d61_90 + r.d90_plus) * 100) / 100,
       }))
     : [];
 

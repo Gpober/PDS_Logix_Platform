@@ -13,19 +13,29 @@ export function SettingsGoogle() {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
+    setError('');
     try {
-      const res = await fetch('/api/google/oauth/status', { cache: 'no-store' });
-      const data = await res.json();
+      // A hard stop: without one, a request that never answers leaves this
+      // section on "Loading" for good. Fifteen seconds is far longer than the check takes.
+      const res = await fetch('/api/google/oauth/status', { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Could not check the Google connection.');
       setSt(data);
-      setError('');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not check the Google connection.');
+      const timedOut = e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError');
+      setError(timedOut ? 'The Google check took too long to answer.' : e instanceof Error ? e.message : 'Could not check the Google connection.');
     }
   }, []);
   useEffect(() => { load(); }, [load]);
 
-  if (error) return <p className="text-center text-sm text-[#F87171]">{error}</p>;
+  if (error) {
+    return (
+      <div className="space-y-2 text-center">
+        <p className="text-sm text-[#F87171]">{error}</p>
+        <button onClick={() => { setSt(null); load(); }} className="rounded-full border border-line px-4 py-1.5 text-sm text-ink hover:border-tulip">Try again</button>
+      </div>
+    );
+  }
   if (!st) return <p className="text-center text-sm text-stone">Loading</p>;
   if (!st.configured) {
     return <p className="text-center text-sm text-stone">Google is not switched on for this site yet: its Google client settings are missing.</p>;
