@@ -1389,11 +1389,11 @@ async function dispatch(name: string, input: Json): Promise<unknown> {
       const d = res.data;
       return {
         as_of: d.asOf || 'today',
-        buckets: 'current (≤30d past due), 31-60, 61-90, 90+ days',
-        totals: { current: d.totals.current, d31_60: d.totals.d31_60, d61_90: d.totals.d61_90, d90_plus: d.totals.d90_plus, total: d.totals.total },
+        buckets: 'current (not yet due), d1_30 (1-30 days past due), 31-60, 61-90, 90+ days. Everything except current is past due.',
+        totals: { current: d.totals.current, d1_30: d.totals.d1_30, d31_60: d.totals.d31_60, d61_90: d.totals.d61_90, d90_plus: d.totals.d90_plus, total: d.totals.total },
         clients: d.rows.map((r) => ({
           customer: r.customer,
-          current: r.current, d31_60: r.d31_60, d61_90: r.d61_90, d90_plus: r.d90_plus, total: r.total,
+          current: r.current, d1_30: r.d1_30, d31_60: r.d31_60, d61_90: r.d61_90, d90_plus: r.d90_plus, total: r.total,
         })),
         receivable_per_the_ledger: d.ledgerBalance,
         source: 'I AM CFO ledger: unpaid invoices (PDS books of record)',
@@ -1471,7 +1471,7 @@ async function dispatch(name: string, input: Json): Promise<unknown> {
       const d = res.data;
       return {
         as_of: d.asOf || 'today',
-        buckets: 'current (≤30d past due), 31-60, 61-90, 90+ days',
+        buckets: 'current (not yet due), d1_30 (1-30 days past due), 31-60, 61-90, 90+ days. Everything except current is past due.',
         owed_per_the_ledger: d.ledgerBalance,
         open_bills_listed_in_quickbooks: { count: d.billCount, total: d.totals.total, oldest: d.oldestBill, newest: d.newestBill },
         totals: d.totals,

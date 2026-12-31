@@ -294,7 +294,7 @@ export function HomeView({ data, first, greeting, isOwner, todo = [] }: { data: 
                     <span className="min-w-0">
                       <span className="block truncate text-ink">{r.customer}</span>
                       <span className={'text-xs ' + (r.pastDue > 0 ? 'text-[#F87171]' : 'text-stone')}>
-                        {r.pastDue > 0 ? `${usd(r.pastDue)} over 30 days late` : 'On time'}
+                        {r.pastDue > 0 ? `${usd(r.pastDue)} past due` : 'On time'}
                       </span>
                     </span>
                     <span className="shrink-0 tabular-nums text-ink">{usd(r.total)}</span>

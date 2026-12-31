@@ -81,7 +81,8 @@ export default async function FinancialsOverview({ searchParams }: { searchParam
           <p className="mb-3 text-xs uppercase tracking-wider text-stone">A/R aging</p>
           {aging ? (
             <div className="space-y-1.5 text-sm">
-              <StatRow label="Current (≤30d)" value={usd2(aging.current)} href="/crm/financials/ar?bucket=current" />
+              <StatRow label="Not yet due" value={usd2(aging.current)} href="/crm/financials/ar?bucket=current" />
+              <StatRow label="1–30 days late" value={usd2(aging.d1_30)} bad={aging.d1_30 > 0} href="/crm/financials/ar?bucket=1-30" />
               <StatRow label="31–60 days" value={usd2(aging.d31_60)} href="/crm/financials/ar?bucket=31-60" />
               <StatRow label="61–90 days" value={usd2(aging.d61_90)} href="/crm/financials/ar?bucket=61-90" />
               <StatRow label="90+ days" value={usd2(aging.d90_plus)} bad={aging.d90_plus > 0} href="/crm/financials/ar?bucket=90plus" />

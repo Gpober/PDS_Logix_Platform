@@ -68,17 +68,34 @@ export const readTimeClocks = cache((from: string, to: string): Promise<ClockRea
   return read;
 });
 
+// The list of time clocks and the people list do not depend on the dates, and
+// each pay page reads two periods, so they used to be fetched (the people list a
+// page at a time) once per period on every render. They change rarely: keep a
+// good answer for ten minutes, never a failed one, and share one in-flight read.
+const SLOW_KEEP_MS = 10 * 60_000;
+const slow = new Map<string, { at: number; read: Promise<unknown> }>();
+function keepFor<T>(key: string, ok: (v: T) => boolean, read: () => Promise<T>): Promise<T> {
+  const hit = slow.get(key);
+  if (hit && Date.now() - hit.at < SLOW_KEEP_MS) return hit.read as Promise<T>;
+  const p = read();
+  slow.set(key, { at: Date.now(), read: p });
+  p.then((v) => { if (!ok(v)) slow.delete(key); }, () => slow.delete(key));
+  return p;
+}
+
 async function readTimeClocksNow(from: string, to: string): Promise<ClockRead> {
   const empty = { byUser: new Map<string, ClockDay[]>(), names: new Map<string, string>() };
   if (!connecteamConfigured()) return { ok: false, message: 'Connecteam is not connected.', ...empty };
 
-  const clocks = await get('/time-clock/v1/time-clocks');
+  // Both start together; the timesheets need the clock list, the names do not.
+  const namesRead = keepFor('users', (m: Map<string, string>) => m.size > 0, () => getUsersMap().catch(() => new Map<string, string>()));
+  const clocks = await keepFor('clocks', (c: { json: any; error?: string }) => !c.error, () => get('/time-clock/v1/time-clocks'));
   if (clocks.error) return { ok: false, message: clocks.error, ...empty };
   const ids = ((clocks.json?.data?.timeClocks ?? []) as { id: number; isArchived?: boolean }[]).filter((c) => !c.isArchived).map((c) => c.id);
   if (!ids.length) return { ok: false, message: 'No active time clock was found in Connecteam.', ...empty };
 
   const [names, ...sheets] = await Promise.all([
-    getUsersMap().catch(() => new Map<string, string>()),
+    namesRead,
     ...ids.map((id) => get(`/time-clock/v1/time-clocks/${id}/timesheet?startDate=${from}&endDate=${to}`)),
   ]);
   const failed = sheets.find((s) => s.error);

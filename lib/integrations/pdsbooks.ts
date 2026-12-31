@@ -25,6 +25,7 @@
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { cache } from 'react';
+import { arBucket } from '@/lib/crm/arBucket';
 
 const URL = process.env.PDS_BOOKS_SUPABASE_URL;
 const KEY = process.env.PDS_BOOKS_SUPABASE_KEY;
@@ -595,7 +596,10 @@ async function cashPosition(): Promise<{ receivables: { total: number; pastDue: 
 
 export interface AgingRow {
   customer: string;
+  /** Not yet due. */
   current: number;
+  /** Past due by 1 to 30 days. */
+  d1_30: number;
   d31_60: number;
   d61_90: number;
   d90_plus: number;
@@ -603,7 +607,7 @@ export interface AgingRow {
 }
 
 // A/R aging by customer, sub-customers rolled up to their parent ("Parent:Sub" →
-// "Parent"), bucketed by days past the due date — the accounts-receivable view.
+// "Parent"), bucketed by days past the due date: not yet due, 1-30, 31-60, 61-90 and over 90 — the accounts-receivable view.
 export async function getArAging(): Promise<BooksResult<{ rows: AgingRow[]; totals: Omit<AgingRow, 'customer'>; asOf: string; ledgerBalance: number | null; invoices: OpenInvoice[] }>> {
   if (!booksConfigured()) return { status: 'not_configured' };
   try {
@@ -613,21 +617,18 @@ export async function getArAging(): Promise<BooksResult<{ rows: AgingRow[]; tota
     const map = new Map<string, AgingRow>();
     for (const inv of open.data.invoices) {
       const parent = (inv.customer || 'Not specified').split(':')[0].trim() || 'Not specified';
-      const row = map.get(parent) ?? { customer: parent, current: 0, d31_60: 0, d61_90: 0, d90_plus: 0, total: 0 };
+      const row = map.get(parent) ?? { customer: parent, current: 0, d1_30: 0, d31_60: 0, d61_90: 0, d90_plus: 0, total: 0 };
       const days = inv.daysPastDue;
-      if (days <= 30) row.current += inv.balance;
-      else if (days <= 60) row.d31_60 += inv.balance;
-      else if (days <= 90) row.d61_90 += inv.balance;
-      else row.d90_plus += inv.balance;
+      row[arBucket(days)] += inv.balance;
       row.total += inv.balance;
       map.set(parent, row);
     }
     const rows = [...map.values()]
-      .map((r) => ({ customer: r.customer, current: round2(r.current), d31_60: round2(r.d31_60), d61_90: round2(r.d61_90), d90_plus: round2(r.d90_plus), total: round2(r.total) }))
+      .map((r) => ({ customer: r.customer, current: round2(r.current), d1_30: round2(r.d1_30), d31_60: round2(r.d31_60), d61_90: round2(r.d61_90), d90_plus: round2(r.d90_plus), total: round2(r.total) }))
       .sort((x, y) => y.total - x.total);
     const totals = rows.reduce(
-      (t, r) => ({ current: round2(t.current + r.current), d31_60: round2(t.d31_60 + r.d31_60), d61_90: round2(t.d61_90 + r.d61_90), d90_plus: round2(t.d90_plus + r.d90_plus), total: round2(t.total + r.total) }),
-      { current: 0, d31_60: 0, d61_90: 0, d90_plus: 0, total: 0 },
+      (t, r) => ({ current: round2(t.current + r.current), d1_30: round2(t.d1_30 + r.d1_30), d31_60: round2(t.d31_60 + r.d31_60), d61_90: round2(t.d61_90 + r.d61_90), d90_plus: round2(t.d90_plus + r.d90_plus), total: round2(t.total + r.total) }),
+      { current: 0, d1_30: 0, d31_60: 0, d61_90: 0, d90_plus: 0, total: 0 },
     );
     const ledger = await getLedgerControl().then((c) => c.receivable).catch(() => null);
     return { status: 'ok', data: { rows, totals, asOf: open.data.asOf, ledgerBalance: ledger, invoices: open.data.invoices } };
