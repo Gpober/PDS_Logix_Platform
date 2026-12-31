@@ -4,6 +4,7 @@ import { ExportButton } from '@/components/crm/ExportButton';
 import { Empty } from '@/components/crm/ui';
 import { detailHref, ASSET_TYPES, EQUITY_TYPES, LIABILITY_TYPES, PNL_TYPES } from '@/lib/crm/finLinks';
 import { AccountSection, BooksNote, Kpi, StatRow, usd, usd2 } from '@/components/crm/FinReport';
+import { equityForDisplay } from '@/lib/crm/equityDisplay';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,10 +23,11 @@ export default async function BalanceSheetPage() {
   const hLiab = bs(`Liabilities as of ${d.asOf}`, LIABILITY_TYPES, 'credit');
   // Equity on this page includes the earnings not yet closed into an equity account, so its detail does too.
   const hEquity = bs(`Equity and earnings as of ${d.asOf}`, [...EQUITY_TYPES, ...PNL_TYPES], 'credit');
-  const hPrior = bs(`Earnings before ${yr}, not yet closed`, PNL_TYPES, 'credit', { to: `${yr - 1}-12-31` });
   const hYtd = bs(`Net income, ${yr} to date`, PNL_TYPES, 'credit', { from: `${yr}-01-01` });
   const hLiabEquity = bs(`Liabilities, equity and earnings as of ${d.asOf}`, [...LIABILITY_TYPES, ...EQUITY_TYPES, ...PNL_TYPES], 'credit');
   const totalLiabEquity = Math.round((d.totalLiabilities + d.totalEquity) * 100) / 100;
+  // Three lines: Retained Earnings (with earnings not yet closed folded in), owner's capital, net income.
+  const equityLines = equityForDisplay(d.equity, d.priorYearsIncome).lines;
   const balanced = Math.abs(totalLiabEquity - d.totalAssets) < 1;
 
   return (
@@ -40,8 +42,7 @@ export default async function BalanceSheetPage() {
       <div className="flex justify-center"><ExportButton raw fileName={`PDS balance sheet ${d.asOf}`} sheet="Balance sheet" rows={[
           ...d.assets.map((l) => ({ Section: 'Assets', Account: l.account, Amount: l.amount })),
           ...d.liabilities.map((l) => ({ Section: 'Liabilities', Account: l.account, Amount: l.amount })),
-          ...d.equity.map((l) => ({ Section: 'Equity', Account: l.account, Amount: l.amount })),
-          { Section: 'Equity', Account: `Earnings before ${d.asOf.slice(0, 4)}, not yet closed`, Amount: d.priorYearsIncome },
+          ...equityLines.map((l) => ({ Section: 'Equity', Account: l.account, Amount: l.amount })),
           { Section: 'Equity', Account: `Net income, ${d.asOf.slice(0, 4)} to date`, Amount: d.yearToDateIncome },
           { Section: 'Totals', Account: 'Total assets', Amount: d.totalAssets },
           { Section: 'Totals', Account: 'Total liabilities', Amount: d.totalLiabilities },
@@ -62,13 +63,12 @@ export default async function BalanceSheetPage() {
           <Link href={hEquity} title="See the entries behind this number" className="font-display text-lg tabular-nums text-ink underline decoration-dotted underline-offset-4 hover:text-tulip">{usd2(d.totalEquity)}</Link>
         </div>
         <div className="space-y-1 border-t border-line pt-2 text-sm">
-          {d.equity.map((l) => (
-            <Link key={l.account} href={drill(l.account)} title="See the entries behind this number" className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-0.5 text-stone transition-colors hover:bg-blush/60 hover:text-ink">
+          {equityLines.map((l) => (
+            <Link key={l.account} href={drill(l.account)} title={l.folded ? `Booked to the account ${usd2(l.folded.booked)}, plus earnings before ${yr} not yet closed to it ${usd2(l.folded.unclosed)}` : 'See the entries behind this number'} className="-mx-2 flex items-center justify-between gap-3 rounded-lg px-2 py-0.5 text-stone transition-colors hover:bg-blush/60 hover:text-ink">
               <span>{l.account}</span>
               <span className="tabular-nums underline decoration-dotted underline-offset-4">{usd2(l.amount)}</span>
             </Link>
           ))}
-          <StatRow label={`Earnings from before ${d.asOf.slice(0, 4)}, not yet closed to Retained Earnings`} value={usd2(d.priorYearsIncome)} muted href={hPrior} />
           <StatRow label={`Net income, ${d.asOf.slice(0, 4)} to date`} value={usd2(d.yearToDateIncome)} muted href={hYtd} />
         </div>
       </div>
