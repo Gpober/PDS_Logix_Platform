@@ -882,6 +882,8 @@ export interface CashFlowStatement {
   netChange: number;
   cashAtBeginning: number | null; // null when the period predates the cash anchor
   cashAtEnd: number | null;
+  /** Cash effect of cutover true-ups/reversals kept off the statement, so the statement can still be tied to the bank balances. */
+  excludedAdjustments: number;
   operatingInflows: CashFlowLine[];
   operatingOutflows: CashFlowLine[];
   investingLines: CashFlowLine[];
@@ -931,13 +933,13 @@ export async function getCashFlowStatement(range?: { from?: string; to?: string 
 
     // Sum by account within each section (so we can show the drivers).
     const perAccount = new Map<string, CashFlowLine>();
-    let operating = 0, investing = 0, financing = 0, transfer = 0;
+    let operating = 0, investing = 0, financing = 0, transfer = 0, excluded = 0;
     const byName = new Map<string, Map<string, number>>(); // account -> customer -> cash effect
     const opInflow = new Map<string, CashFlowLine>();
     const opOutflow = new Map<string, CashFlowLine>();
     for (const r of rows) {
       // Cutover true-ups, reversals and zero-outs fix balances; they are not money moving through the bank.
-      if (isCutoverAdjustment(r)) continue;
+      if (isCutoverAdjustment(r)) { excluded += num(r.cash_effect); continue; }
       const amt = num(r.cash_effect);
       const account = (r.account && r.account.trim()) || r.account_type || 'Other';
       const section = classifySection(r.account_type, r.report_category, account);
@@ -986,6 +988,7 @@ export async function getCashFlowStatement(range?: { from?: string; to?: string 
         netChange,
         cashAtBeginning,
         cashAtEnd,
+        excludedAdjustments: round2(excluded),
         operatingInflows: sortDesc(opInflow).map((l) => {
           const m = byName.get(l.account);
           return m ? { ...l, breakdown: [...m].map(([name, amount]) => ({ name, amount })).filter((x) => x.amount !== 0).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount)) } : l;
@@ -1278,6 +1281,187 @@ export async function getInvoiceDetail(number: string): Promise<BooksResult<Invo
         bank: (p.bank as string | null) ?? null,
         reversed: Boolean(p.reversedBy),
       })),
+    },
+  };
+}
+
+
+// ---- Books Health -----------------------------------------------------------
+// Checks that the books agree with themselves, so a number that drifts is caught
+// the day it drifts instead of when someone reads a report. Everything here reads
+// the ledger; nothing is written. The checks are plain comparisons of figures the
+// app already shows, so a red row always points at two numbers that should match.
+
+export type HealthStatus = 'ok' | 'warn' | 'fail' | 'pending';
+export interface HealthCheck {
+  key: string;
+  title: string;
+  status: HealthStatus;
+  /** One line a person can read at a glance. */
+  summary: string;
+  /** The figures that were compared, so the result can be checked. */
+  rows?: { label: string; value: string }[];
+  /** Where to look when it is not green. */
+  href?: string;
+}
+export interface BooksHealth { asOf: string; checks: HealthCheck[]; failing: number; warning: number }
+
+const TOLERANCE = 0.005; // half a cent: two figures that differ by more are not the same figure
+const money = (n: number) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(n);
+const differs = (a: number, b: number) => Math.abs(round2(a) - round2(b)) > TOLERANCE;
+// The only thing PDS should owe is wages it has accrued but not yet paid.
+const ALLOWED_LIABILITY = /wage|payroll/i;
+
+async function checkReceivables(): Promise<HealthCheck> {
+  const base = { key: 'ar', title: 'Receivables tie out', href: '/crm/financials/ar' };
+  const [control, open, bs] = await Promise.all([getLedgerControl(), getOpenInvoices(), getBalanceSheet()]);
+  if (open.status !== 'ok' || bs.status !== 'ok') return { ...base, status: 'pending', summary: 'Could not read the invoice list or the balance sheet.' };
+  const sheet = round2(bs.data.assets.filter((l) => /receivable|a\/r/i.test(l.account)).reduce((t, l) => t + l.amount, 0));
+  const rows = [
+    { label: 'A/R in the ledger', value: money(control.receivable) },
+    { label: 'Open invoices added up', value: money(open.data.totalOpen) },
+    { label: 'A/R on the balance sheet', value: money(sheet) },
+  ];
+  const bad = differs(control.receivable, open.data.totalOpen) || differs(control.receivable, sheet);
+  return bad
+    ? { ...base, status: 'fail', rows, summary: `The three A/R figures do not match; the ledger is ${money(Math.abs(control.receivable - open.data.totalOpen))} away from the open invoices.` }
+    : { ...base, status: 'ok', rows, summary: `Ledger, open invoices and balance sheet all say ${money(control.receivable)}.` };
+}
+
+async function checkPayables(): Promise<HealthCheck> {
+  const base = { key: 'ap', title: 'Payables are only wages', href: '/crm/financials/ap' };
+  const [control, bs] = await Promise.all([getLedgerControl(), getBalanceSheet()]);
+  if (bs.status !== 'ok') return { ...base, status: 'pending', summary: 'Could not read the balance sheet.' };
+  const owed = bs.data.liabilities.filter((l) => Math.abs(l.amount) >= TOLERANCE);
+  const other = owed.filter((l) => !ALLOWED_LIABILITY.test(l.account));
+  const rows = [
+    { label: 'Total owed (balance sheet)', value: money(bs.data.totalLiabilities) },
+    { label: 'Vendor payables (A/P account)', value: money(control.payable) },
+    ...other.map((l) => ({ label: l.account, value: money(l.amount) })),
+  ];
+  if (Math.abs(control.payable) >= TOLERANCE) return { ...base, status: 'fail', rows, summary: `The vendor A/P account carries ${money(control.payable)}. PDS does not run vendor bills through A/P.` };
+  if (other.length) return { ...base, status: 'warn', rows, summary: `${other.length} liability account${other.length === 1 ? '' : 's'} besides wages carr${other.length === 1 ? 'ies' : 'y'} a balance.` };
+  return { ...base, status: 'ok', rows, summary: owed.length ? `Only wages payable is owed (${money(bs.data.totalLiabilities)}).` : 'Nothing is owed on the books.' };
+}
+
+async function checkBalanceSheet(): Promise<HealthCheck> {
+  const base = { key: 'bs', title: 'Balance sheet balances', href: '/crm/financials/balance-sheet' };
+  const bs = await getBalanceSheet();
+  if (bs.status !== 'ok') return { ...base, status: 'pending', summary: 'Could not read the balance sheet.' };
+  const { totalAssets, totalLiabilities, totalEquity } = bs.data;
+  const gap = round2(totalAssets - totalLiabilities - totalEquity);
+  const rows = [
+    { label: 'Assets', value: money(totalAssets) },
+    { label: 'Liabilities', value: money(totalLiabilities) },
+    { label: 'Equity (with earnings)', value: money(totalEquity) },
+  ];
+  return Math.abs(gap) > TOLERANCE
+    ? { ...base, status: 'fail', rows, summary: `Assets are ${money(Math.abs(gap))} ${gap > 0 ? 'more' : 'less'} than liabilities plus equity. Debits and credits do not match somewhere.` }
+    : { ...base, status: 'ok', rows, summary: 'Assets equal liabilities plus equity.' };
+}
+
+async function checkCashFlow(): Promise<HealthCheck> {
+  const base = { key: 'cash', title: 'Cash flow ties to the bank balances', href: '/crm/financials/cash-flow' };
+  const now = new Date();
+  const month = monthRange(now);
+  const today = now.toISOString().slice(0, 10);
+  const periods = [
+    { label: 'This month', from: month.from, to: month.to < today ? month.to : today },
+    { label: 'Year to date', from: `${now.getUTCFullYear()}-01-01`, to: today },
+  ];
+  const results = await Promise.all(periods.map((p) => getCashFlowStatement({ from: p.from, to: p.to })));
+  const rows: { label: string; value: string }[] = [];
+  let worst = 0;
+  for (let i = 0; i < periods.length; i++) {
+    const r = results[i];
+    if (r.status !== 'ok' || r.data.cashAtBeginning == null || r.data.cashAtEnd == null) {
+      return { ...base, status: 'pending', summary: 'Could not read the cash flow or the bank balances.' };
+    }
+    // Cutover true-ups are kept off the statement on purpose; add them back so the
+    // statement is tied to the bank balances, and show the amount so it is visible.
+    const expected = round2(r.data.cashAtBeginning + r.data.netChange + r.data.excludedAdjustments);
+    const gap = round2(r.data.cashAtEnd - expected);
+    worst = Math.max(worst, Math.abs(gap));
+    rows.push({ label: `${periods[i].label}: opening cash + net change`, value: money(round2(r.data.cashAtBeginning + r.data.netChange)) });
+    if (Math.abs(r.data.excludedAdjustments) >= TOLERANCE) rows.push({ label: `${periods[i].label}: cutover entries kept off the statement`, value: money(r.data.excludedAdjustments) });
+    rows.push({ label: `${periods[i].label}: bank balances at the end`, value: money(r.data.cashAtEnd) });
+  }
+  return worst > TOLERANCE
+    ? { ...base, status: 'fail', rows, summary: `Cash flow is off the bank balances by ${money(worst)}. Something moved cash without showing on the statement, or the reverse.` }
+    : { ...base, status: 'ok', rows, summary: 'Opening cash plus net change, plus the cutover entries kept off the statement, equals the bank balances, this month and year to date.' };
+}
+
+async function checkPayees(): Promise<HealthCheck> {
+  const base = { key: 'payee', title: 'Spending has a payee', href: '/crm/financials/pnl' };
+  const year = new Date().getUTCFullYear();
+  const lines = (await fetchAll((lo, hi) =>
+    scoped(db().from('journal_entry_lines').select('entry_number,account,account_type,name,vendor,debit,credit,posting,type,date'))
+      .gte('date', `${year}-01-01`)
+      .in('account_type', ['Expense', 'Cost of Goods Sold', 'Other Expense'])
+      .order('date', { ascending: true })
+      .order('entry_number', { ascending: true })
+      .range(lo, hi),
+  )) as unknown as (RawLine & { name: string | null; vendor: string | null })[];
+  const spend = filterPosting(lines).filter((l) => num(l.debit) - num(l.credit) > 0);
+  const total = round2(spend.reduce((t, l) => t + num(l.debit) - num(l.credit), 0));
+  const blank = spend.filter((l) => !(l.name ?? '').trim() && !(l.vendor ?? '').trim());
+  const blankAmt = round2(blank.reduce((t, l) => t + num(l.debit) - num(l.credit), 0));
+  const byAccount = new Map<string, number>();
+  for (const l of blank) byAccount.set(l.account ?? 'Unknown', (byAccount.get(l.account ?? 'Unknown') ?? 0) + num(l.debit) - num(l.credit));
+  const top = [...byAccount].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([label, v]) => ({ label, value: money(round2(v)) }));
+  const rows = [
+    { label: `${year} spending lines`, value: String(spend.length) },
+    { label: 'Lines with no payee', value: `${blank.length} (${money(blankAmt)})` },
+    ...top,
+  ];
+  if (!blank.length) return { ...base, status: 'ok', rows, summary: `Every ${year} spending line names who was paid.` };
+  const share = total > 0 ? Math.round((blankAmt / total) * 100) : 0;
+  return { ...base, status: 'warn', rows, summary: `${blank.length} spending lines (${money(blankAmt)}, ${share}% of ${year} spending) do not say who was paid. Year-end 1099s and vendor reports cannot see them.` };
+}
+
+async function checkFreshness(): Promise<HealthCheck> {
+  const base = { key: 'fresh', title: 'Books are current' };
+  const { data, error } = await db().rpc('gl_health_v1');
+  if (error || !data) return { ...base, status: 'pending', summary: 'Could not read the books’ sync status.' };
+  const h = data as { lastTxn?: string; daysSinceLastTransaction?: number; lastSync?: string };
+  const hours = h.lastSync ? Math.round((Date.now() - Date.parse(h.lastSync)) / 3_600_000) : null;
+  const rows = [
+    { label: 'Latest entry', value: String(h.lastTxn ?? 'unknown') },
+    { label: 'Last sync', value: hours == null ? 'unknown' : `${hours} hour${hours === 1 ? '' : 's'} ago` },
+  ];
+  if (hours == null || hours > 36) return { ...base, status: 'warn', rows, summary: 'The books have not synced in more than a day and a half.' };
+  return { ...base, status: 'ok', rows, summary: 'The books synced within the last day and a half.' };
+}
+
+export async function getBooksHealth(): Promise<BooksResult<BooksHealth>> {
+  if (!booksConfigured()) return { status: 'not_configured' };
+  const run = async (fn: () => Promise<HealthCheck>, key: string, title: string): Promise<HealthCheck> => {
+    // One check failing to run must not hide the others.
+    try { return await fn(); } catch (e) {
+      return { key, title, status: 'pending', summary: e instanceof Error ? e.message : 'The check could not run.' };
+    }
+  };
+  const checks = await Promise.all([
+    run(checkReceivables, 'ar', 'Receivables tie out'),
+    run(checkPayables, 'ap', 'Payables are only wages'),
+    run(checkBalanceSheet, 'bs', 'Balance sheet balances'),
+    run(checkCashFlow, 'cash', 'Cash flow ties to the bank balances'),
+    run(checkPayees, 'payee', 'Spending has a payee'),
+    run(checkFreshness, 'fresh', 'Books are current'),
+  ]);
+  // Bank accounts against the bank's own statements: the ledger has no statement
+  // balances to compare to yet, so say so plainly instead of showing a false green.
+  checks.splice(4, 0, {
+    key: 'statements', title: 'Bank accounts match the statements', status: 'pending',
+    summary: 'Not connected yet. Needs each account’s statement ending balance loaded to compare with the ledger.',
+  });
+  return {
+    status: 'ok',
+    data: {
+      asOf: new Date().toISOString().slice(0, 10),
+      checks,
+      failing: checks.filter((c) => c.status === 'fail').length,
+      warning: checks.filter((c) => c.status === 'warn').length,
     },
   };
 }

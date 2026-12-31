@@ -10,6 +10,7 @@ const tabs = [
   { href: '/crm/financials/ar', label: 'A/R' },
   { href: '/crm/financials/ap', label: 'A/P' },
   { href: '/crm/financials/cash-flow', label: 'Cash Flow' },
+  { href: '/crm/financials/health', label: 'Books Health' },
 ];
 
 export function FinancialsTabs() {

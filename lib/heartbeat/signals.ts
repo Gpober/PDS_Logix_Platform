@@ -12,6 +12,7 @@
 // Every signal carries the rows behind it, so a brief can be checked.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { getBooksHealth } from '@/lib/integrations/pdsbooks';
 
 /** Days a completed job may sit un-invoiced before it is worth mentioning. */
 const INVOICE_LAG_DAYS = 3;
@@ -162,6 +163,27 @@ export async function computeSignals(sb: SupabaseClient): Promise<Signal[]> {
         return `${l.name}${l.company ? ` (${l.company})` : ''}${l.service_type ? ` · ${l.service_type}` : ''}${age != null ? ` · ${age}d` : ''}`;
       }),
     });
+  }
+
+  // ---- Books that disagree with themselves ---------------------------------
+  // Only a failed check counts. A warning (for example spending lines with no
+  // payee) is cleanup work, not something to interrupt the owner for.
+  try {
+    const health = await getBooksHealth();
+    if (health.status === 'ok') {
+      const failed = health.data.checks.filter((c) => c.status === 'fail');
+      if (failed.length) {
+        signals.push({
+          kind: 'books_health',
+          line: `${failed.length} books check${failed.length === 1 ? '' : 's'} failing: ${failed.map((c) => c.title.toLowerCase()).join(', ')}.`,
+          value: failed.length,
+          unit: 'count',
+          detail: failed.map((c) => `${c.title} · ${c.summary}`),
+        });
+      }
+    }
+  } catch {
+    // The books being unreachable is not itself a finding; the other signals still stand.
   }
 
   return signals;
