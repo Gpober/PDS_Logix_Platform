@@ -56,7 +56,7 @@ export default async function FinancialsOverview({ searchParams }: { searchParam
         <Kpi label="Gross profit" value={usd(c.grossProfit)} sub={pct(c.grossMargin)} href={hGross} />
         <Kpi label="Net income" value={usd(c.netIncome)} sub={pct(c.netMargin)} bad={c.netIncome < 0} href={hNet} />
         <Kpi label="Cash on hand" value={usd(c.cashBalance)} href={hCash} sub={throughLabel ? `bank posted through ${throughLabel}` : undefined} />
-        <Kpi label="A/R past due" value={usd(c.receivables.pastDue)} sub={`of ${usd(c.receivables.total)}`} bad={c.receivables.pastDue > 0} href="/crm/financials/ar" />
+        <Kpi label="A/R past due" value={usd(c.receivables.pastDue)} sub={`of ${usd(c.receivables.total)}`} bad={c.receivables.pastDue > 0} href="/crm/financials/ar?bucket=late" />
         <Kpi label="A/P owed" value={usd(c.payables.total)} href="/crm/financials/ap" />
       </div>
 

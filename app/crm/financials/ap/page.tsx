@@ -19,7 +19,7 @@ export default async function ApPage() {
       <div className="grid grid-cols-1 gap-3 sm:max-w-xs sm:mx-auto">
         <Kpi label="Total owed" value={usd(totalLiabilities)} sub="matches the balance sheet" />
       </div>
-      {open.length === 0 ? <Empty>Nothing owed.</Empty> : (
+      {open.length === 0 ? <Empty>Nothing owed. There are no open vendor bills; payables are $0 in the books.</Empty> : (
         <div className="rounded-2xl border border-line bg-white p-5">
           <div className="space-y-1.5 text-sm">
             {open.map((l) => (
