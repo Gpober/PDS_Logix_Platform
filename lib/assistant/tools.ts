@@ -1,4 +1,5 @@
 import type Anthropic from '@anthropic-ai/sdk';
+import { equityForDisplay } from '@/lib/crm/equityDisplay';
 import {
   clientPerformance,
   createAssistantDraft,
@@ -1528,12 +1529,13 @@ async function dispatch(name: string, input: Json): Promise<unknown> {
         total_assets: d.totalAssets,
         total_liabilities: d.totalLiabilities,
         total_equity: d.totalEquity,
-        earnings_before_this_year_not_closed: d.priorYearsIncome,
         net_income_this_year_to_date: d.yearToDateIncome,
         assets: d.assets,
         liabilities: d.liabilities,
-        equity: d.equity,
-        note: 'Total equity includes unclosed earnings (prior years and this year). Bank lines are book balances and can differ from the bank until reconciled.',
+        // Same three lines as the balance sheet page: Retained Earnings (earnings from earlier years not yet
+        // closed are folded into it), the owner's capital account, and net income to date below.
+        equity: equityForDisplay(d.equity, d.priorYearsIncome).lines.map(({ account, amount }) => ({ account, amount })),
+        note: 'Equity is Retained Earnings (including earlier years not yet closed to it), the owner\'s capital account, and this year\'s net income (net_income_this_year_to_date). Total equity includes all three. Bank lines are book balances and can differ from the bank until reconciled.',
         source: 'QuickBooks balance sheet (PDS Logix books of record)',
       };
     }
